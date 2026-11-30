@@ -14,6 +14,10 @@
 # - Listen 443 принадлежит ядру (https.conf), мы его не пишем;
 # - наш Apache-конфиг - один файл на диске + одна строка IncludeOptional;
 # - миграций со старых релизов нет: обновление = repull + повторный setup.rsc.
+# - домены извне не задаются: источник - SAN сертификата ядра
+#   (первое имя = ЛК, из остальных берём первую www/apex-семью);
+# - без мультидоменного сертификата WordPress не обслуживается (режим PORT удалён);
+# - ENABLE_WP=0 - килл-свитч, иначе авто по сертификату;
 #
 # Блоки:
 # 01. Запуск Apache.
@@ -34,9 +38,11 @@
 apachectl start >/dev/null 2>&1 || true
 
 # ------------------------------------------------------------------------------
-# 02. WordPress включается только явно.
+# 02. WordPress включается автоматически по сертификату (блок 07).
+#     ENABLE_WP=0 — явный запрет (килл-свитч), остальное — авто.
 # ------------------------------------------------------------------------------
-if [ "${ENABLE_WP:-0}" != "1" ]; then
+if [ "${ENABLE_WP:-1}" = "0" ]; then
+    echo "[wp] ENABLE_WP=0 - WordPress disabled by kill-switch"
     return 0 2>/dev/null || exit 0
 fi
 
@@ -61,10 +67,7 @@ WP_DB_USER="${WP_DB_USER:-${DB_USER:-mikrobill}_wp}"
 WP_ADMIN_USER="${WP_ADMIN_USER:-wpadmin}"
 WP_TITLE="${WP_TITLE:-MikroBILL Site}"
 
-WP_DOMAIN="${WP_DOMAIN:-}"
-WP_ALIAS="${WP_ALIAS:-}"
 WP_ADMIN_NETWORKS="${WP_ADMIN_NETWORKS:-}"
-MB_DOMAIN="${MB_DOMAIN:-}"
 
 MB_APACHE_DIR="${MB_APACHE_DIR:-/mikrobill-data/apache}"
 MB_APACHE_CONF="${MB_APACHE_DIR}/mb-wp.conf"
@@ -214,18 +217,26 @@ WP_SSL_KEY="${WP_SSL_KEY:-${WP_SSL_DIR}/mikrobill.key}"
 WP_SSL_CHAIN="${WP_SSL_CHAIN:-${WP_SSL_DIR}/mikrobill.chain}"
 
 wp_resolve_cert() {
-    if [ -s "$WP_SSL_CERT" ] && [ -s "$WP_SSL_KEY" ]; then
-        [ -s "$WP_SSL_CHAIN" ] || WP_SSL_CHAIN=""
-        log "core certificate: $WP_SSL_CERT (chain: ${WP_SSL_CHAIN:-none})"
-        return 0
+    [ -s "$WP_SSL_CERT" ] && [ -s "$WP_SSL_KEY" ] || { WP_SSL_CHAIN=""; return 1; }
+    [ -s "$WP_SSL_CHAIN" ] || WP_SSL_CHAIN=""
+
+    # Ключ обязан соответствовать сертификату.
+    local cert_pub key_pub
+    cert_pub=$(openssl x509 -in "$WP_SSL_CERT" -noout -pubkey 2>/dev/null)
+    key_pub=$(openssl pkey -in "$WP_SSL_KEY" -pubout 2>/dev/null)
+    if [ -z "$cert_pub" ] || [ "$cert_pub" != "$key_pub" ]; then
+        WP_SSL_CHAIN=""
+        return 1
     fi
-    WP_SSL_CHAIN=""
-    return 1
+
+    log "core certificate: $WP_SSL_CERT (chain: ${WP_SSL_CHAIN:-none})"
+    return 0
 }
 
-# Покрыто ли имя сертификатом (SAN, включая wildcard).
+# Покрыто ли имя сертификатом (SAN). Wildcard *.X покрывает поддомены
+# (в т.ч. www.X), но НЕ покрывает сам apex X.
 wp_cert_has_name() {
-    local name san apex
+    local name san
     name=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
     san=$(openssl x509 -in "$WP_SSL_CERT" -noout -ext subjectAltName 2>/dev/null)
     if [ -z "$san" ]; then
@@ -234,25 +245,45 @@ wp_cert_has_name() {
     fi
     san=$(printf '%s' "$san" | tr 'A-Z' 'a-z' | tr -d ' ')
     case "$san" in *"dns:${name}"*) return 0;; esac
-    apex=${name#www.}
-    case "$san" in *"dns:*.${apex}"*) return 0;; esac
+    case "$name" in
+        www.*)
+            case "$san" in *"dns:*.${name#www.}"*) return 0;; esac
+            ;;
+    esac
     return 1
 }
 
-# ------------------------------------------------------------------------------
-# 07. Режим, базовый URL, сеть админки.
-#
-# WP_DOMAIN пуст -> PORT: vhost *:8080, наружу не публикуется.
-# WP_DOMAIN задан -> NAME: 80/443 по имени, apex -> www.
-# ------------------------------------------------------------------------------
-CONTAINER_IP="${CONTAINER_IP:-}"
-if [ -z "$CONTAINER_IP" ]; then
-    CONTAINER_IP=$(ip -4 addr show eth0 2>/dev/null | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1)
-    [ -n "$CONTAINER_IP" ] || CONTAINER_IP=$(hostname -i 2>/dev/null | awk '{print $1}')
-    err "CONTAINER_IP not set in env, autodetected: ${CONTAINER_IP:-unknown}"
-fi
-CONTAINER_MASK="${CONTAINER_MASK:-24}"
+# Все DNS-имена из SAN в порядке выдачи, нижний регистр.
+wp_list_san() {
+    openssl x509 -in "$WP_SSL_CERT" -noout -ext subjectAltName 2>/dev/null \
+        | tr ',' '\n' \
+        | grep -oiP '(?<=dns:)[^,\s]+' \
+        | tr 'A-Z' 'a-z'
+}
 
+# Истёк ли сертификат: 0 = истёк, 1 = действителен.
+wp_cert_expired() {
+    openssl x509 -in "$WP_SSL_CERT" -noout -checkend 0 >/dev/null 2>&1 && return 1
+    return 0
+}
+
+# ------------------------------------------------------------------------------
+# 07. Выбор домена из сертификата, базовый URL, сеть админки.
+#
+# Домены не задаются извне: источник — сертификат ядра. Первое имя в SAN
+# всегда принадлежит ЛК (первый -d в acme-строке ядра). Из остальных имён
+# берём первую www/apex-семью:
+#   - покрыты и www.X, и X -> канонический www.X + редирект с apex;
+#   - покрыт только www.X  -> www.X без редиректа;
+#   - покрыт только X      -> канонический X;
+#   - wildcard *.X покрывает www.X, но не сам X.
+# Нет подходящей семьи — WordPress не обслуживается (мягкий выход).
+# ------------------------------------------------------------------------------
+
+# 01. IP/префикс определены в 00-common.sh (в ROS это veth-интерфейс роутера).
+log "container address: ${CONTAINER_IP:-unknown}/${CONTAINER_MASK:-unknown} (iface: ${MB_IFACE:-unknown})"
+
+# 02. Сеть для ограничения админки.
 REQ_IP=""
 if [ -n "${CONTAINER_IP:-}" ]; then
     REQ_IP=$(calc_service_net "${CONTAINER_IP}/${CONTAINER_MASK}")
@@ -262,52 +293,80 @@ if [ -n "$WP_ADMIN_NETWORKS" ]; then
 fi
 REQ_IP=$(printf '%s' "$REQ_IP" | sed 's/^ *//;s/ *$//')
 
+# 03. Сертификат: наличие, соответствие ключа, срок.
+WP_MODE=name
 WP_CERT=0
 APEX=""
+WP_DOMAIN=""
+LK_DOMAIN=""
 
-if [ -n "$WP_DOMAIN" ]; then
-    WP_MODE=name
-    case "$WP_DOMAIN" in www.*) APEX="${WP_DOMAIN#www.}";; esac
-    WP_ADMIN_EMAIL="${WP_ADMIN_EMAIL:-admin@${WP_DOMAIN#www.}}"
-    WP_BASE_URL="http://${WP_DOMAIN}"
-
-    if wp_resolve_cert; then
-        if wp_cert_has_name "$WP_DOMAIN"; then
-            WP_CERT=1
-            WP_BASE_URL="https://${WP_DOMAIN}"
-        else
-            err "certificate has no SAN for $WP_DOMAIN - staying on HTTP"
-        fi
-    else
-        log "no core certificate yet - WordPress serves HTTP"
-    fi
-
-    # Подсказка для ручной правки строки acme в GUI ядра.
-    {
-        printf '# Paste into MikroBILL GUI (ACME command line), then restart container.\n'
-        printf '# DNS A for all names must point to the published white IP.\n'
-        printf -- '--force --issue -d %s -d %s' "${MB_DOMAIN:-<lk-domain>}" "$WP_DOMAIN"
-        [ -n "$APEX" ] && printf -- ' -d %s' "$APEX"
-        printf -- ' --webroot %s\n' "$WEB_DIR"
-    } > "$ACME_HINT_FILE" 2>/dev/null || true
-
-    if [ "$WP_CERT" != 1 ]; then
-        log "SAN hint written to $ACME_HINT_FILE:"
-        log "$(grep -v '^#' "$ACME_HINT_FILE" 2>/dev/null | head -1)"
-    fi
-else
-    WP_MODE=port
-    WP_ADMIN_EMAIL="${WP_ADMIN_EMAIL:-admin@example.com}"
-    WP_BASE_URL="http://${CONTAINER_IP:-127.0.0.1}:8080"
+if ! wp_resolve_cert; then
+    log "no valid core certificate (missing files or key mismatch) - WordPress not served"
+    log "hint: issue the certificate in MikroBILL GUI, first -d = LK domain, then -d www.<domain> -d <domain>"
+    return 0 2>/dev/null || exit 0
 fi
 
-# WP-CLI не принимает невалидный e-mail: admin@localhost ломал core install.
-if ! printf '%s' "$WP_ADMIN_EMAIL" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'; then
-    err "WP_ADMIN_EMAIL '$WP_ADMIN_EMAIL' is invalid, using admin@example.com"
-    WP_ADMIN_EMAIL="admin@example.com"
+if wp_cert_expired; then
+    log "WARNING: certificate is expired - serving it anyway, renew via MikroBILL GUI"
 fi
 
-log "mode=$WP_MODE base=$WP_BASE_URL cert=$WP_CERT admin-net=${REQ_IP:-any}"
+# 04. Разбор SAN и выбор домена для WordPress.
+SAN_LIST=$(wp_list_san)
+if [ -z "$SAN_LIST" ]; then
+    log "certificate has no DNS names - WordPress not served"
+    return 0 2>/dev/null || exit 0
+fi
+
+LK_DOMAIN=$(printf '%s\n' "$SAN_LIST" | head -1)
+
+_seen_families=""
+while IFS= read -r _name; do
+    [ -n "$_name" ] || continue
+    [ "$_name" = "$LK_DOMAIN" ] && continue
+
+    case "$_name" in
+        www.*) _apex="${_name#www.}"; _www="$_name" ;;
+        \*.*)  _apex="${_name#*.}";  _www="www.$_apex" ;;
+        *)     _apex="$_name";       _www="www.$_name" ;;
+    esac
+
+    # Повторное имя той же семьи (например, и www.X, и X) — без отдельного лога.
+    case " $_seen_families " in
+        *" $_apex "*) continue ;;
+    esac
+
+    # Уже выбрана другая семья — по договорённости берём первую по порядку.
+    if [ -n "$WP_DOMAIN" ]; then
+        log "SAN ignored (family selected first): $_name"
+        continue
+    fi
+
+    _seen_families="$_seen_families $_apex"
+
+    if wp_cert_has_name "$_www" && wp_cert_has_name "$_apex"; then
+        WP_DOMAIN="$_www"
+        APEX="$_apex"
+    elif wp_cert_has_name "$_www"; then
+        WP_DOMAIN="$_www"
+    elif wp_cert_has_name "$_apex"; then
+        WP_DOMAIN="$_apex"
+    fi
+done <<EOF
+$SAN_LIST
+EOF
+
+if [ -z "$WP_DOMAIN" ]; then
+    log "certificate covers only '$LK_DOMAIN' (LK) - WordPress not served"
+    log "hint: add -d www.<domain> -d <domain> to the ACME line in MikroBILL GUI, reissue, restart container"
+    return 0 2>/dev/null || exit 0
+fi
+
+WP_CERT=1
+WP_BASE_URL="https://${WP_DOMAIN}"
+WP_ADMIN_EMAIL="${WP_ADMIN_EMAIL:-admin@${WP_DOMAIN#www.}}"
+
+log "certificate SAN: $(printf '%s\n' "$SAN_LIST" | tr '\n' ' ' | sed 's/ $//')"
+log "LK domain: $LK_DOMAIN"
 
 # ------------------------------------------------------------------------------
 # 08. Apache: глобальный hardening и vhosts.
@@ -401,40 +460,22 @@ EOF
 }
 
 wp_write_apache() {
-    local target="http://${WP_DOMAIN}" n443
-    [ "$WP_CERT" = 1 ] && target="https://${WP_DOMAIN}"
+    local n443
 
     {
         echo "# MikroBILL WordPress - generated by modules/05-web.sh, do not edit"
-        echo "# mode=${WP_MODE} domain=${WP_DOMAIN:-none} cert=${WP_CERT}"
+        echo "# domain=${WP_DOMAIN} apex=${APEX:-none} lk=${LK_DOMAIN:-unknown}"
         mb_global_block
-
-        if [ "$WP_MODE" = port ]; then
-            [ "$(mb_listen_count 8080)" = 0 ] && echo "Listen 8080"
-            cat <<EOF
-<VirtualHost *:8080>
-    ServerName ${CONTAINER_IP:-localhost}
-$(mb_docroot_block)
-$(mb_logs_block wp-port)
-</VirtualHost>
-EOF
-            return 0
-        fi
 
         # --- 80: основной домен ---
         echo "<VirtualHost *:80>"
         echo "    ServerName ${WP_DOMAIN}"
-        [ -n "$WP_ALIAS" ] && echo "    ServerAlias ${WP_ALIAS}"
         mb_acme_block
-        if [ "$WP_CERT" = 1 ]; then
-            cat <<EOF
+        cat <<EOF
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteRule ^/(.*)\$ https://${WP_DOMAIN}/\$1 [R=301,L]
 EOF
-        else
-            mb_docroot_block
-        fi
         mb_logs_block wp-http
         echo "</VirtualHost>"
 
@@ -446,22 +487,21 @@ EOF
 $(mb_acme_block)
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-    RewriteRule ^/(.*)\$ ${target}/\$1 [R=301,L]
+    RewriteRule ^/(.*)\$ https://${WP_DOMAIN}/\$1 [R=301,L]
 $(mb_logs_block wp-apex)
 </VirtualHost>
 EOF
         fi
 
         # --- 443: форма адреса как у ядра (0.0.0.0:443) ---
-        if [ "$WP_CERT" = 1 ]; then
-            n443=$(mb_listen_count 443)
-            if [ "$n443" = 0 ]; then
-                echo "# WARNING: no active Listen 443 found - core https.conf missing?"
-            elif [ "$n443" != 1 ]; then
-                echo "# WARNING: $n443 active Listen 443 directives - Apache may fail to bind"
-            fi
+        n443=$(mb_listen_count 443)
+        if [ "$n443" = 0 ]; then
+            echo "# WARNING: no active Listen 443 found - core https.conf missing?"
+        elif [ "$n443" != 1 ]; then
+            echo "# WARNING: $n443 active Listen 443 directives - Apache may fail to bind"
+        fi
 
-            cat <<EOF
+        cat <<EOF
 <IfModule mod_ssl.c>
 # Catch-all: наши vhosts читаются раньше https.conf ядра, поэтому непопавший
 # Host на 443 должен отдавать web ядра, а не WordPress.
@@ -479,16 +519,15 @@ $(mb_logs_block wp-default)
 </VirtualHost>
 <VirtualHost 0.0.0.0:443>
     ServerName ${WP_DOMAIN}
+$(mb_ssl_block)
+$(mb_acme_block)
+$(mb_docroot_block)
+$(mb_logs_block wp-ssl)
+</VirtualHost>
 EOF
-            [ -n "$WP_ALIAS" ] && echo "    ServerAlias ${WP_ALIAS}"
-            mb_ssl_block
-            mb_acme_block
-            mb_docroot_block
-            mb_logs_block wp-ssl
-            echo "</VirtualHost>"
 
-            if [ -n "$APEX" ]; then
-                cat <<EOF
+        if [ -n "$APEX" ]; then
+            cat <<EOF
 <VirtualHost 0.0.0.0:443>
     ServerName ${APEX}
 $(mb_ssl_block)
@@ -497,9 +536,8 @@ $(mb_ssl_block)
 $(mb_logs_block wp-apex-ssl)
 </VirtualHost>
 EOF
-            fi
-            echo "</IfModule>"
         fi
+        echo "</IfModule>"
     } > "$MB_APACHE_CONF"
 }
 
@@ -583,6 +621,34 @@ wp_create_pages() {
         WPCLI option update show_on_front page >/dev/null
         WPCLI option update page_on_front "$home_id" >/dev/null
     fi
+}
+
+# Меню со ссылкой на личный кабинет (первое имя в SAN = ЛК).
+# Идемпотентно: меню и ссылка не дублируются при повторных стартах.
+wp_create_menu() {
+    local mid lk_url
+    [ -n "${LK_DOMAIN:-}" ] || return 0
+    lk_url="https://${LK_DOMAIN}"
+
+    mid=$(WPCLI menu list --name=Main --field=term_id 2>/dev/null | head -1)
+    if [ -z "$mid" ]; then
+        mid=$(WPCLI menu create Main --porcelain 2>/dev/null)
+        if [ -z "$mid" ]; then
+            err "cannot create menu 'Main'"
+            return 1
+        fi
+    fi
+
+    if ! WPCLI menu item list "$mid" --field=url 2>/dev/null | grep -qxF "$lk_url"; then
+        WPCLI menu item add-custom "$mid" "Личный кабинет" "$lk_url" >/dev/null 2>&1 || {
+            err "cannot add LK menu item"; return 1; }
+    fi
+
+    # Не все темы регистрируют локацию primary — тогда меню остаётся без локации.
+    WPCLI menu location assign "$mid" primary >/dev/null 2>&1 \
+        || log "theme has no 'primary' menu location - menu left unassigned"
+
+    return 0
 }
 
 wp_disable_autoupdates() {
@@ -772,15 +838,11 @@ wp_set_urls "$WP_BASE_URL" || true
 cat > "$WP_STATE" <<EOF
 WP_MODE='${WP_MODE}'
 WP_DOMAIN='${WP_DOMAIN}'
+LK_DOMAIN='${LK_DOMAIN}'
 WP_BASE_URL='${WP_BASE_URL}'
 WP_CERT='${WP_CERT}'
 EOF
 
-if [ "$WP_MODE" = port ]; then
-    log "WordPress ready (PORT): $WP_BASE_URL - service network only, 8080 not published"
-else
-    log "WordPress ready (NAME): $WP_BASE_URL - admin nets: ${REQ_IP:-any}"
-fi
+log "WordPress ready: $WP_BASE_URL (LK: https://${LK_DOMAIN}), admin nets: ${REQ_IP:-any}"
 
-log "WordPress module finished"
 return 0 2>/dev/null || exit 0
