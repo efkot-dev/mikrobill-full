@@ -105,17 +105,7 @@ if [ "$NEED_INSTALL" = "1" ]; then
 
     echo "First run or repair: installing MikroBILL ($MB_VERSION)..."
 
-    CONTAINER_IP="${CONTAINER_IP:-}"
-
-    if [ -z "$CONTAINER_IP" ]; then
-        CONTAINER_IP=$(ip -4 addr show eth0 2>/dev/null | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1)
-
-        if [ -z "$CONTAINER_IP" ]; then
-            CONTAINER_IP=$(hostname -i 2>/dev/null | awk '{print $1}')
-        fi
-    fi
-
-    WEB_URL="${WEB_URL:-http://${CONTAINER_IP}}"
+    WEB_URL="${WEB_URL:-http://${CONTAINER_IP:-127.0.0.1}}"
 
     echo "Container IP: $CONTAINER_IP"
     echo "Web URL: $WEB_URL"
