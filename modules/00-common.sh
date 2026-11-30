@@ -88,3 +88,28 @@ bind_dir() {
 sql_escape() {
     printf '%s' "$1" | sed "s/'/''/g"
 }
+# ------------------------------------------------------------------------------
+# 05. Сеть контейнера.
+#
+# В RouterOS интерфейс внутри контейнера называется как veth на роутере
+# (например, veth-mikrobill), в обычном docker — обычно eth0. По имени не
+# привязываемся: берём первый интерфейс с глобальным IPv4.
+# Заданные вручную CONTAINER_IP/CONTAINER_MASK имеют приоритет.
+# ------------------------------------------------------------------------------
+MB_IFACE="${MB_IFACE:-}"
+
+if [ -z "${CONTAINER_IP:-}" ] || [ -z "${CONTAINER_MASK:-}" ]; then
+    _mb_ifline=$(ip -4 -o addr show scope global 2>/dev/null | head -1)
+
+    if [ -n "$_mb_ifline" ]; then
+        MB_IFACE=$(printf '%s' "$_mb_ifline" | awk '{print $2}')
+        _mb_ifaddr=$(printf '%s' "$_mb_ifline" | awk '{print $4}')
+        CONTAINER_IP="${CONTAINER_IP:-${_mb_ifaddr%%/*}}"
+        CONTAINER_MASK="${CONTAINER_MASK:-${_mb_ifaddr##*/}}"
+    else
+        CONTAINER_IP="${CONTAINER_IP:-$(hostname -i 2>/dev/null | awk '{print $1}')}"
+        CONTAINER_MASK="${CONTAINER_MASK:-32}"
+    fi
+
+    echo "Network: iface=${MB_IFACE:-unknown} ip=${CONTAINER_IP:-unknown}/${CONTAINER_MASK:-unknown}"
+fi
