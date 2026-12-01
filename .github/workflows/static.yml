@@ -1,4 +1,4 @@
-name: pages
+name: index page
 
 on:
   push:
