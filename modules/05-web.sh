@@ -33,9 +33,9 @@
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# 01. Запуск Apache.
+# 01. Apache будет запущен после всех проверок в блоке 10.
 # ------------------------------------------------------------------------------
-apachectl start >/dev/null 2>&1 || true
+log "Apache will be started after config validation (block 10)"
 
 # ------------------------------------------------------------------------------
 # 02. WordPress включается автоматически по сертификату (блок 07).
@@ -155,6 +155,9 @@ wp_bundle_hash() {
         return 0
     fi
     echo "unknown"
+}
+apache_running() {
+    pidof apache2 >/dev/null 2>&1 || pgrep -x apache2 >/dev/null 2>&1
 }
 
 # ------------------------------------------------------------------------------
@@ -808,30 +811,50 @@ if ! wp_ensure_database; then
     return 0 2>/dev/null || exit 0
 fi
 
-wp_apache_apply || err "Apache vhost apply had errors"
+wp_apache_apply() {
+    local out f
 
-BUNDLE_HASH=$(wp_bundle_hash)
-INSTALLED_HASH_FILE="$WP_DATA/.wp_bundle_hash"
+    # 01. Одна строка Include на весь наш конфиг.
+    if ! grep -qF "IncludeOptional ${MB_APACHE_DIR}/" /etc/apache2/apache2.conf 2>/dev/null; then
+        printf '\n# MikroBILL WordPress (modules/05-web.sh)\nIncludeOptional %s/*.conf\n' \
+            "$MB_APACHE_DIR" >> /etc/apache2/apache2.conf
+        log "IncludeOptional added to apache2.conf"
+    fi
 
-if [ -f "$WP_DIR/wp-config.php" ] && WPCLI core is-installed >/dev/null 2>&1; then
-    INSTALLED_HASH=$(cat "$INSTALLED_HASH_FILE" 2>/dev/null || echo "unknown")
-    if [ "$BUNDLE_HASH" != "unknown" ] && [ "$INSTALLED_HASH" != "$BUNDLE_HASH" ]; then
-        if wp_upgrade; then
-            printf '%s' "$BUNDLE_HASH" > "$INSTALLED_HASH_FILE"
-        else
-            err "WordPress upgrade FAILED - MikroBILL continues"
-        fi
-    else
-        log "WordPress already installed (bundle hash: $INSTALLED_HASH)"
-        wp_perms || true
+    # 02. Генерация конфига.
+    wp_write_apache
+
+    # 03. Configtest нового конфига.
+    if ! out=$(apachectl configtest 2>&1); then
+        err "Apache configtest failed, disabling WP snippet to keep billing web alive:"
+        printf '%s\n' "$out" >&2
+        for f in /etc/apache2/https.conf /etc/apache2/admin.conf; do
+            [ -f "$f" ] || err "missing core config: $f (plain Include in apache2.conf)"
+        done
+        mv -f "$MB_APACHE_CONF" "${MB_APACHE_CONF}.bad" 2>/dev/null || true
+        apachectl configtest >/dev/null 2>&1 || err "Apache config still broken after disabling WP snippet"
+        return 1
     fi
-else
-    if wp_first_install; then
-        printf '%s' "$BUNDLE_HASH" > "$INSTALLED_HASH_FILE"
-    else
-        err "WordPress first install FAILED - MikroBILL continues"
+
+    # 04. Остановка Apache (если запущен) и старт с новым конфигом.
+    if apache_running; then
+        apachectl stop 2>/dev/null || true
+        sleep 1
     fi
-fi
+
+    if ! out=$(apachectl start 2>&1); then
+        err "Apache failed to start: $out"
+        return 1
+    fi
+
+    if ! apache_running; then
+        err "Apache is NOT running after start"
+        return 1
+    fi
+
+    log "Apache started with new config"
+    return 0
+}
 
 wp_set_urls "$WP_BASE_URL" || true
 
