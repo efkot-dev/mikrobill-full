@@ -66,7 +66,7 @@ apache_running() { pidof apache2 >/dev/null 2>&1 || pgrep -x apache2 >/dev/null 
 mb_listen_count() { grep -RhE "^[[:space:]]*Listen[[:space:]]+([^[:space:]]*:)?$1([[:space:]]|$)" /etc/apache2 2>/dev/null | wc -l | tr -d ' '; }
 calc_service_net() {
     local cidr="$1" ip prefix o1 o2 o3 o4 ipint mask net
-    ip=${cidr%/*}; prefix=${cidr#/*}
+    ip=${cidr%/*}; prefix=${cidr#*/}
     IFS=. read -r o1 o2 o3 o4 <<<"$ip"
     ipint=$(( (o1<<24)+(o2<<16)+(o3<<8)+o4 ))
     mask=$(( (0xFFFFFFFF << (32-prefix)) & 0xFFFFFFFF ))
