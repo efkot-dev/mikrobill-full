@@ -39,8 +39,15 @@ MB_VERSION="${MB_VERSION:-stable}"
 RESTART_FLAG="${RESTART_FLAG:-/var/run/mikrobill.restart}"
 STOP_FLAG="${STOP_FLAG:-/var/run/mikrobill.stop}"
 START_FLAG="${START_FLAG:-/var/run/mikrobill.start}"
-CONTAINER_STOP_FLAG="${CONTAINER_STOP_FLAG:-/var/run/mikrobill.container-stop}"
 PIDFILE="${PIDFILE:-/var/run/mikrobill.pid}"
+
+# ------------------------------------------------------------------------------
+# 03b. Чистка протухшего IPC на старте.
+# В RouterOS /run — часть root-dir и переживает stop/start. Флаги и pid —
+# внутрисессионный IPC shim<->супервизор, между boot они не нужны: Чистим каждый boot.
+
+# ------------------------------------------------------------------------------
+rm -f "$RESTART_FLAG" "$STOP_FLAG" "$START_FLAG" "$PIDFILE"
 
 # ------------------------------------------------------------------------------
 # 04. Вспомогательные функции.
