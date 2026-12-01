@@ -1,9 +1,11 @@
 #!/bin/bash
-
 # ==============================================================================
 # 07-mikrobill-supervisor.sh
 #
 # Супервизор процесса MikroBILL.
+# Container-stop передаётся переменной (trap и цикл в одном shell), а не файлом:
+# файл переживал stop/start в RouterOS и убивал следующий boot.
+# TERM подтверждён штатным для ядра ("Shuting down MikroBILL...").
 #
 # Блоки:
 # 01. Инициализация состояния супервизора.
@@ -19,16 +21,14 @@
 # 01. Инициализация состояния супервизора.
 # ------------------------------------------------------------------------------
 MB_PID=""
+MB_CONTAINER_STOP=0
 
 # ------------------------------------------------------------------------------
 # 02. Обработка сигналов остановки контейнера.
 # ------------------------------------------------------------------------------
 request_container_stop() {
     echo "Signal received, stopping container entrypoint"
-
-    touch "$CONTAINER_STOP_FLAG"
-    touch "$STOP_FLAG"
-
+    MB_CONTAINER_STOP=1
     if [ -n "${MB_PID:-}" ]; then
         kill -TERM "$MB_PID" 2>/dev/null || true
     fi
@@ -40,27 +40,24 @@ trap request_container_stop TERM INT
 # 03. Основной цикл супервизора.
 # ------------------------------------------------------------------------------
 while true; do
-    if [ -f "$CONTAINER_STOP_FLAG" ]; then
-        echo "Container stop flag set, exiting entrypoint"
+    if [ "$MB_CONTAINER_STOP" = 1 ]; then
+        echo "Container stop requested, exiting entrypoint"
         exit 0
     fi
 
     # --------------------------------------------------------------------------
     # 04. Обработка явной остановки сервиса.
-    #
-    # Если кто-то выполнил systemctl stop mikrobill, ждем systemctl start.
     # --------------------------------------------------------------------------
     if [ -f "$STOP_FLAG" ]; then
         echo "MikroBILL service stopped by request. Waiting for 'systemctl start mikrobill'..."
-
         rm -f "$STOP_FLAG" "$RESTART_FLAG"
 
-        while [ ! -f "$START_FLAG" ] && [ ! -f "$CONTAINER_STOP_FLAG" ]; do
+        while [ ! -f "$START_FLAG" ] && [ "$MB_CONTAINER_STOP" != 1 ]; do
             sleep 2
         done
 
-        if [ -f "$CONTAINER_STOP_FLAG" ]; then
-            echo "Container stop flag set while service was stopped, exiting entrypoint"
+        if [ "$MB_CONTAINER_STOP" = 1 ]; then
+            echo "Container stop requested while service was stopped, exiting entrypoint"
             exit 0
         fi
 
@@ -93,8 +90,8 @@ while true; do
     # --------------------------------------------------------------------------
     # 06. Анализ причины завершения.
     # --------------------------------------------------------------------------
-    if [ -f "$CONTAINER_STOP_FLAG" ]; then
-        echo "Container stop flag set after MikroBILL exit, exiting entrypoint"
+    if [ "$MB_CONTAINER_STOP" = 1 ]; then
+        echo "Container stop requested after MikroBILL exit, exiting entrypoint"
         exit 0
     fi
 
