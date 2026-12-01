@@ -103,10 +103,6 @@ fi
 
 WPCLI() { wp --allow-root --path="$WP_DIR" "$@"; }
 
-apache_running() {
-    pidof apache2 >/dev/null 2>&1 || pgrep -x apache2 >/dev/null 2>&1
-}
-
 # Сколько активных (не закомментированных) Listen на порт во всём /etc/apache2.
 # -R: sites-enabled и conf-enabled состоят из симлинков.
 # Комментарии не матчатся якорем ^[[:space:]]*Listen.
@@ -542,49 +538,6 @@ EOF
         fi
         echo "</IfModule>"
     } > "$MB_APACHE_CONF"
-}
-
-wp_apache_apply() {
-    local out i f
-
-    # Одна строка Include на весь наш конфиг; IncludeOptional - чтобы Apache
-    # не падал, когда файла нет (WP выключен, диск не смонтирован).
-    if ! grep -qF "IncludeOptional ${MB_APACHE_DIR}/" /etc/apache2/apache2.conf 2>/dev/null; then
-        printf '\n# MikroBILL WordPress (modules/05-web.sh)\nIncludeOptional %s/*.conf\n' \
-            "$MB_APACHE_DIR" >> /etc/apache2/apache2.conf
-        log "IncludeOptional added to apache2.conf"
-    fi
-
-    wp_write_apache
-
-    if ! out=$(apachectl configtest 2>&1); then
-        err "Apache configtest failed, disabling WP snippet to keep billing web alive:"
-        printf '%s\n' "$out" >&2
-        # apache2.conf ядра содержит plain Include https.conf / admin.conf:
-        # отсутствие любого из них роняет Apache независимо от нас.
-        for f in /etc/apache2/https.conf /etc/apache2/admin.conf; do
-            [ -f "$f" ] || err "missing core config: $f (plain Include in apache2.conf)"
-        done
-        mv -f "$MB_APACHE_CONF" "${MB_APACHE_CONF}.bad" 2>/dev/null || true
-        apachectl configtest >/dev/null 2>&1 || err "Apache config still broken after disabling WP snippet"
-    fi
-
-    # graceful, а не restart: restart гонится со старым мастером за :80.
-    for i in 1 2 3; do
-        if apache_running; then
-            out=$(apachectl graceful 2>&1) && break
-        else
-            out=$(apachectl start 2>&1) && break
-        fi
-        err "Apache apply attempt $i failed: $out"
-        sleep 2
-    done
-
-    if ! apache_running; then
-        err "Apache is NOT running after apply"
-        return 1
-    fi
-    return 0
 }
 
 # ------------------------------------------------------------------------------
