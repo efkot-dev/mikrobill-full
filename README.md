@@ -78,6 +78,7 @@ gist от имени bot-аккаунта (токен со scope только `g
 80/443 — веб + ACME, 7402 — ядро/MikroREMOTE, 3306 — БД (NAT опционально,
 не открывайте наружу без filter-правила).
 
+
 ## SSL
 MikroBILL сам выпускает сертификаты через встроенный acme.sh; нужен проброс
 80 порта и свободный от www RouterOS порт 80 (`/ip service set www disabled=yes`).
