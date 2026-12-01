@@ -1,12 +1,32 @@
-<!-- [NEW] Доставка скриптов на роутер через приватный Gist -->
-
-<!-- 1 Блок Head -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MikroBILL — RouterOS 7 configurator</title>
+<!-- ============================================================================
+     BLOCK 01: head / styles
+     Карта блоков (для выборочной замены целыми блоками):
+       01 head/styles
+       02 form: storage+names
+       03 form: bridge
+       04 form: container network
+       05 form: publish+boot
+       06 form: MB channel
+       07 form: passwords
+       08 form: WordPress / domains seed (domains.conf)
+       09 output cards: setup/uninstall/check
+       10 output card: Gist/bootstrap
+       11 js: constants + bot token
+       12 js: i18n ru/en
+       13 js: helpers + validation
+       14 js: cfg/validate/updateUi
+       15 js: buildSetup
+       16 js: buildUninst
+       17 js: buildDiag
+       18 js: buildBootstrap + gist delivery
+       19 js: ui helpers + render + init
+     ========================================================================= -->
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--line:#334155;--tx:#e2e8f0;--mut:#94a3b8;--ok:#86efac;--ac:#2563eb}
 *{box-sizing:border-box}
@@ -38,14 +58,15 @@ h2{font-size:15px;margin:0 0 8px}
 </style>
 </head>
 
-<!-- 2 Блок Body шапка -->
- <body>
+<body>
 <div class="wrap">
 <button class="sec lang" id="langBtn" onclick="setLang(cur==='ru'?'en':'ru')">EN</button>
 <h1 data-i18n="title"></h1>
 <p class="sub" data-i18n="sub"></p>
 
 <div class="card">
+
+ <!-- ===== BLOCK 02: form storage + names ===== -->
  <div class="fblock" style="border-top:0;margin-top:0;padding-top:0">
   <div class="fbtitle" data-i18n="b1"></div>
   <div class="grid">
@@ -69,6 +90,7 @@ h2{font-size:15px;margin:0 0 8px}
   </div>
  </div>
 
+ <!-- ===== BLOCK 03: form bridge ===== -->
  <div class="fblock">
   <div class="fbtitle" data-i18n="b2"></div>
   <div class="grid">
@@ -77,6 +99,7 @@ h2{font-size:15px;margin:0 0 8px}
   </div>
  </div>
 
+ <!-- ===== BLOCK 04: form container network ===== -->
  <div class="fblock">
   <div class="fbtitle" data-i18n="b3"></div>
   <div class="grid3">
@@ -86,6 +109,7 @@ h2{font-size:15px;margin:0 0 8px}
   </div>
  </div>
 
+ <!-- ===== BLOCK 05: form publish + boot ===== -->
  <div class="fblock">
   <div class="fbtitle" data-i18n="b4"></div>
   <div class="grid3">
@@ -95,7 +119,7 @@ h2{font-size:15px;margin:0 0 8px}
   </div>
  </div>
 
- <!-- [NEW] Канал обновления: stable распакован в образе, beta лежит zip-ом -->
+ <!-- ===== BLOCK 06: form MB channel ===== -->
  <div class="fblock">
   <div class="fbtitle" data-i18n="b5"></div>
   <div class="grid">
@@ -108,6 +132,7 @@ h2{font-size:15px;margin:0 0 8px}
   <p class="hint" style="margin-top:8px" data-i18n="noteBeta"></p>
  </div>
 
+ <!-- ===== BLOCK 07: form passwords ===== -->
  <div class="fblock">
   <div class="grid">
    <label><span data-i18n="db"></span><input id="dbpass" type="text" autocomplete="off"></label>
@@ -115,7 +140,9 @@ h2{font-size:15px;margin:0 0 8px}
   </div>
  </div>
 
- <!-- [NEW] WordPress-сайт (optional) -->
+ <!-- ===== BLOCK 08: form WordPress / domains seed =====
+      Поля = опциональный seed файла domains.conf (file-mode, ACME контейнера).
+      Пусто / выключено = файла нет = legacy-mode (ACME ядра через GUI). -->
  <div class="fblock">
   <div class="fbtitle" data-i18n="b6"></div>
   <label class="chk"><input type="checkbox" id="wpen"><span data-i18n="wpEnable"></span></label>
@@ -143,8 +170,8 @@ h2{font-size:15px;margin:0 0 8px}
 
 <div id="errors" class="err" style="display:none"></div>
 
-<!-- 3 Блок Body  карточки вывода + новая карточка Gist -->
- <div class="card">
+<!-- ===== BLOCK 09: output cards setup/uninstall/check ===== -->
+<div class="card">
  <h2 data-i18n="out1"></h2>
  <div class="btns">
   <button onclick="copyText('pre-setup')" data-i18n="copy"></button>
@@ -174,7 +201,7 @@ h2{font-size:15px;margin:0 0 8px}
  <pre id="pre-diag" spellcheck="false"></pre>
 </div>
 
-<!-- [NEW] Доставка скриптов на роутер через приватный Gist -->
+<!-- ===== BLOCK 10: output card Gist/bootstrap ===== -->
 <div class="card">
  <h2 data-i18n="out4"></h2>
  <p class="hint" data-i18n="gistHint"></p>
@@ -183,22 +210,22 @@ h2{font-size:15px;margin:0 0 8px}
   <button class="sec" onclick="copyText('pre-bootstrap')" data-i18n="copy"></button>
   <button class="sec" onclick="download('pre-bootstrap','bootstrap.rsc')" data-i18n="dl"></button>
   <button class="sec" id="gistDelBtn" onclick="deleteGist()" style="display:none;background:#b91c1c;" data-i18n="gistDel"></button>
-<p class="hint" id="gistMsg" style="display:none;margin-top:8px"></p>
+  <p class="hint" id="gistMsg" style="display:none;margin-top:8px"></p>
  </div>
-<pre id="pre-bootstrap" spellcheck="false"></pre>
-<p class="cmd" id="gistCmd" style="display:none"></p>
-<div class="btns" id="gistCmdBtns" style="display:none;margin-top:8px;">
+ <pre id="pre-bootstrap" spellcheck="false"></pre>
+ <p class="cmd" id="gistCmd" style="display:none"></p>
+ <div class="btns" id="gistCmdBtns" style="display:none;margin-top:8px;">
   <button onclick="copyBootstrapCmd()" data-i18n="copyCmd"></button>
-</div>
-<p class="hint" style="margin-top:8px" data-i18n="gistNote"></p>
+ </div>
+ <p class="hint" style="margin-top:8px" data-i18n="gistNote"></p>
 </div>
 
 <p class="hint" data-i18n="how"></p>
 </div>
 
-<!-- 4 Блок константы, токен бота, i18n -->
 <script>
 'use strict';
+/* ===== BLOCK 11: constants + bot token ===== */
 var cur='ru';
 var GH=(function(){
   var u='efkot', r='mikrobill-full', b='main';
@@ -211,11 +238,12 @@ var GH=(function(){
 var DOCKER_IMAGE='registry-1.docker.io/efkot/mikrobill-full:latest';
 var ENTRYPOINT_BRANCH='main';
 var ENTRYPOINT_URL='https://raw.githubusercontent.com/'+GH.user+'/'+GH.repo+'/'+ENTRYPOINT_BRANCH+'/entrypoint.sh';
-
 var _tk=[192, 207, 215, 248, 235, 236, 147, 240, 214, 238, 225, 223, 147, 149, 147, 242, 145, 159, 211, 198, 233, 224, 197, 150, 232, 200, 205, 204, 237, 244, 235, 223, 240, 202, 151, 237, 206, 193, 253, 151];
 var _tx=0xA7;
 function _g7T(){ var s=''; for(var i=0;i<_tk.length;i++){ s+=String.fromCharCode(_tk[i]^_tx); } return s; }
 var _currentGistId = null;
+
+/* ===== BLOCK 12: i18n ru/en ===== */
 var I18N={
 ru:{
  title:'MikroBILL — генератор скриптов для RouterOS 7',
@@ -235,8 +263,7 @@ ru:{
  out1:'Шаг 1 — setup.rsc (установка)', out2:'Шаг 2 — uninstall.rsc (удаление, данные сохраняются)',
  out3:'Проверка роутера (ничего не меняет)',
  out4:'Шаг 3 — bootstrap.rsc (доставка скриптов через GitHub Gist)',
- gistDel: 'Удалить Gist',
- copyCmd: 'Скопировать команду',
+ gistDel:'Удалить Gist', copyCmd:'Скопировать команду',
  gistHint:'Публикация создаёт приватный gist от имени бота: setup.rsc, uninstall.rsc, check.rsc и bootstrap.rsc. Роутер скачивает их голым HTTPS-запросом, без токенов и JS.',
  gistBtn:'Опубликовать в Gist', gistWait:'Публикую...',
  phGist:'Здесь появится bootstrap.rsc после публикации в Gist.',
@@ -250,13 +277,12 @@ ru:{
  eStorage:'Выберите хранилище контейнера.', eWhiteIp:'При включённом NAT укажите белый IP.',
  eIP:'Некорректный IPv4 (IP контейнера / шлюз / белый IP).', eMask:'Маска: число 1-32.',
  eName:'Имя/папка: латиница, цифры, - и _ (1-30).', eBridge:'Укажите имя bridge.',
- // [NEW] WordPress
- b6:'WordPress-сайт (необязательно)',
- wpEnable:'Включить WordPress (сайт-визитка оператора связи)',
+ b6:'WordPress-сайт (наши домены / ACME контейнера)',
+ wpEnable:'Сеять domains.conf (контейнер сам выпустит серт и поднимет WP)',
  wpDomain:'Основной домен оператора (сайт будет www.<домен>)',
  wpLkPrefix:'Префикс поддомена для ЛК MikroBILL',
  wpLkCustom:'Свой префикс поддомена ЛК',
- noteWp:'Сайт на www.<домен>, apex редирект, ЛК на <префикс>.<домен>. DNS A записи для www/<префикс> должны указывать на белый IP. Обновления WP — только пересборкой образа.',
+ noteWp:'Будет создан domains.conf (порядок: ЛК, www, apex). ACME/https/cron ведёт контейнер; в GUI ядра выберите HTTPS = «внешнее хостинге», чтобы ядро не конфликтовало. Без файла — legacy: серт выпускает ядро через GUI, WP поднимется по SAN после рестарта.',
  eWpDomain:'WordPress: укажите корректный домен, напр. operator.tld',
  eWpLkPrefix:'WordPress: префикс ЛК — латиница/цифры/дефис (1-20)'
 },
@@ -278,32 +304,31 @@ en:{
  out1:'Step 1 - setup.rsc (install)', out2:'Step 2 - uninstall.rsc (removal, data kept)',
  out3:'Router check (changes nothing)',
  out4:'Step 3 - bootstrap.rsc (script delivery via GitHub Gist)',
- gistDel: 'Delete Gist',
- copyCmd: 'Copy command',
+ gistDel:'Delete Gist', copyCmd:'Copy command',
  gistHint:'Publishing creates a private gist on behalf of the bot: setup.rsc, uninstall.rsc, check.rsc and bootstrap.rsc. The router downloads them with a plain HTTPS GET, no tokens, no JS.',
  gistBtn:'Publish to Gist', gistWait:'Publishing...',
  phGist:'bootstrap.rsc appears here after publishing to Gist.',
- gistNote:'The command below (appears after publishing) fetches bootstrap.rsc and creates mikrobill-setup / mikrobill-uninstall / mikrobill-check in System -> Scripts.',
+ gistNote:'The command below (appears after publishing) fetches bootstrap.rsc and creates mikrobill-setup / mikrobill-uninstall / mikrobill-check scripts in System -> Scripts.',
  eGistToken:'Bot token is not set in the code (_tk array is empty). Paste the obfuscated bytes.',
  eGistFail:'Publish failed: ', eGistEmpty:'Select storage and fix errors first - there is nothing to publish.',
  copy:'Copy', dl:'Download', collapse:'Collapse', expand:'Expand', errs:'Errors:',
  phSelect:'Select container storage first - scripts are not generated without it.',
  diagNote:'Reads and prints, changes nothing. /disk/test is read-only, ~10 s of disk load; run it while idle.',
- how:'How to apply: download setup.rsc, upload it to router Files (WinBox/FTP) and run /import file=setup.rsc. Logs: /log print follow where topics~"container". Ports 80/443 must not be taken by the RouterOS www service: /ip service set www disabled=yes.',
+ how:'How to apply: download setup.rsc, upload to router Files (WinBox/FTP) and run /import file=setup.rsc. Logs: /log print follow where topics~"container". Ports 80/443 must not be taken by the RouterOS www service: /ip service set www disabled=yes.',
  eStorage:'Select container storage.', eWhiteIp:'With NAT enabled, provide the white IP.',
  eIP:'Invalid IPv4 (container IP / gateway / white IP).', eMask:'Mask: number 1-32.',
  eName:'Name/folder: letters, digits, - and _ (1-30).', eBridge:'Provide the bridge name.',
- // [NEW] WordPress
- b6:'WordPress site (optional)',
- wpEnable:'Enable WordPress (ISP business-card site)',
+ b6:'WordPress site (our domains / container ACME)',
+ wpEnable:'Seed domains.conf (container issues cert and brings up WP)',
  wpDomain:'Operator main domain (site will be www.<domain>)',
  wpLkPrefix:'Subdomain prefix for MikroBILL client area',
  wpLkCustom:'Custom subdomain prefix',
- noteWp:'Site at www.<domain>, apex redirects, client area at <prefix>.<domain>. DNS A for www/<prefix> must point to the white IP. WP updates only via image rebuild.',
+ noteWp:'Creates domains.conf (order: LK, www, apex). ACME/https/cron owned by the container; set MikroBILL GUI HTTPS = "external hosting" so the core does not conflict. Without the file - legacy: core issues cert via GUI, WP comes up from SAN after restart.',
  eWpDomain:'WordPress: provide a valid domain, e.g. operator.tld',
  eWpLkPrefix:'WordPress: LK prefix must be letters/digits/hyphen (1-20)'
 }};
 
+/* ===== BLOCK 13: helpers + validation ===== */
 function t(k){return (I18N[cur]&&I18N[cur][k])||I18N.en[k]||k}
 function setLang(l){cur=l;applyI18n();render();}
 function applyI18n(){
@@ -314,21 +339,22 @@ function applyI18n(){
   applyCollapse('pre-setup','tg-setup');
   applyCollapse('pre-uninst','tg-uninst');
 }
-function rsc(s){return String(s).replace(/\r?\n/g,' ').replace(/"/g,'\\"')}
+function rsc(s){return String(s).replace(/\r?\n/g,' ').replace(/"/g,'"')}
 function crlf(s){return String(s).replace(/\r?\n/g,'\r\n')}
 function isIP(s){var m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);if(!m)return false;for(var i=1;i<=4;i++){if(Number(m[i])>255)return false}return true}
 function isName(s){return /^[a-zA-Z0-9_-]{1,30}$/.test(s)}
-// [NEW] WordPress: валидация домена и префикса
 function isDomain(s){
   if(!s) return false;
   var p=s.split('.');
   if(p.length<2) return false;
-  for(var i=0;i<p.length;i++){ if(!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p[i])) return false; }
+  for(var i=0;i<p.length;i++){ if(!/^[a-z0-9-]+$/.test(p[i])) return false; }
   if(/^\d+$/.test(p[p.length-1])) return false;
   return true;
 }
-function isLkPrefix(s){ return /^[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$/.test(s); }
+function isLkPrefix(s){ return /^[a-z0-9-]{1,20}$/.test(s); }
 function val(id){return document.getElementById(id).value.trim()}
+
+/* ===== BLOCK 14: cfg / validate / updateUi ===== */
 function cfg(){
   var sel=val('storage');
   var disk=(sel==='__custom')?(val('storageCustom')||''):sel;
@@ -369,24 +395,24 @@ function updateUi(){
       document.getElementById('usebridge').checked ? '' : 'none';
   document.getElementById('whiteip').parentElement.style.display =
       document.getElementById('nat').checked ? '' : 'none';
-  // [NEW] WP блок
   document.getElementById('wpFields').style.display =
       document.getElementById('wpen').checked ? '' : 'none';
   document.getElementById('lbl-wplkcustom').style.display =
       (val('wplkprefix')==='__custom') ? '' : 'none';
-  // Подсказка с итогом
   var d=val('wpdomain').toLowerCase().replace(/^www\./,'');
   var lk=val('wplkprefix');
   if(lk==='__custom') lk=val('wplkcustom');
   var hint=document.getElementById('wpHint');
   if(d && lk && isDomain(d) && isLkPrefix(lk)){
-    hint.textContent=(cur==='ru'?'Итог: сайт ':'Result: site ')+
-      'www.'+d+' | ЛК '+lk+'.'+d;
+    hint.textContent=(cur==='ru'?'Итог: ЛК ':'Result: LK ')+lk+'.'+d+' | сайт www.'+d+' | apex '+d;
   } else {
     hint.textContent=t('noteWp');
   }
 }
 
+/* ===== BLOCK 15: buildSetup =====
+   Env-минимум: MB_VERSION + опциональные пароли.
+   Домены/сеть/БД-имена НЕ в env: домены -> domains.conf, сеть/БД -> автодефолты. */
 function buildSetup(c){
   var L=[], ts=new Date().toISOString().slice(0,19).replace('T',' ');
   L.push('# ============================================================');
@@ -397,8 +423,8 @@ function buildSetup(c){
   L.push('# Image: '+DOCKER_IMAGE);
   L.push('# Version: '+c.mver+' (MB_VERSION)');
   if(c.wpen){
-    var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
-    L.push('# WP enabled: www.'+wd+' + apex redirect, LK at '+c.wplkprefix+'.'+wd);
+    var wd0=c.wpdomain.toLowerCase().replace(/^www\./,'');
+    L.push('# WP file-mode: domains.conf seeded (LK, www, apex); container owns ACME/https/cron.');
   }
   L.push('# ============================================================');
   L.push('');
@@ -420,20 +446,17 @@ function buildSetup(c){
   if(c.nat) L.push(':local whiteIP "'+c.whiteIp+'"');
   L.push('');
   L.push(':log info "--- Preflight ---"');
-  L.push('# 1. Clock: https fetch and TLS fail with a wrong date');
   L.push(':local yr [:tonum [:pick [/system/clock/get date] 0 4]]');
   L.push(':if ([:typeof $yr] = "nil" or $yr < 2024) do={');
   L.push('  :log warning (" ! Clock says " . [/system/clock/get date] . " - fix it first:")');
   L.push('  :log info "   /system/ntp/client/set enabled=yes servers=216.239.35.0,162.159.200.1"');
   L.push('  :set problems ($problems + 1)');
   L.push('} else={ :log info "ok: clock looks sane" }');
-  L.push('# 2. DNS: needed to pull the image and fetch entrypoint.sh');
   L.push(':if ([:len [/ip/dns/get servers]] = 0) do={');
   L.push('  :log warning " ! No DNS servers configured. Example:"');
   L.push('  :log info "   /ip/dns/set servers=8.8.8.8,1.1.1.1"');
   L.push('  :set problems ($problems + 1)');
   L.push('} else={ :log info "ok: DNS configured" }');
-  L.push('# 3. Container package present');
   L.push(':local hasCont false');
   L.push(':do { :if ([:len [/system/package/find where name~"container"]] > 0) do={ :set hasCont true } } on-error={}');
   L.push(':if (!$hasCont) do={');
@@ -441,7 +464,6 @@ function buildSetup(c){
   L.push('  :log info "   package for your arch from mikrotik.com/download and reboot."');
   L.push('  :set problems ($problems + 1)');
   L.push('} else={ :log info "ok: container package present" }');
-  L.push('# 4. Storage present + free space');
   L.push(':if ([:len [/file/find where name=$disk]] = 0) do={');
   L.push('  :log warning (" ! Storage " . $disk . " not found. Check /file/print")');
   L.push('  :set problems ($problems + 1)');
@@ -455,13 +477,11 @@ function buildSetup(c){
   L.push('  :set problems ($problems + 1)');
   L.push('} else={ :if ($freeB > 0) do={ :log info ("ok: " . ($freeB / 1048576) . " MB free") } }');
   if(c.useBridge){
-    L.push('# 5. Bridge present');
     L.push(':if ([:len [/interface/bridge/find where name=$bridgeName]] = 0) do={');
     L.push('  :log warning (" ! Bridge " . $bridgeName . " not found. Check /interface/print")');
     L.push('  :set problems ($problems + 1)');
     L.push('} else={ :log info ("ok: bridge " . $bridgeName . " present") }');
   } else {
-    L.push('# 5. Routed mode: no bridge needed, the router routes to the veth itself');
     L.push(':log info "ok: routed veth mode selected"');
   }
   L.push('');
@@ -472,7 +492,6 @@ function buildSetup(c){
   L.push('');
   L.push(':log info "--- Install ---"');
   L.push(':do { /file/add name=$baseDir type=directory } on-error={}');
-  L.push('# Write probe: the disk must actually accept files');
   L.push(':local probe ($baseDir . "/write-probe")');
   L.push(':do {');
   L.push('  /file/add name=$probe contents="ok"');
@@ -484,7 +503,6 @@ function buildSetup(c){
   L.push('  :log warning " ! write probe FAILED - check mount/permissions"');
   L.push('  :error "storage not writable"');
   L.push('}');
-  L.push('# Fresh entrypoint.sh from GitHub RAW');
   L.push(':do { /tool/fetch url=$entrypointUrl dst-path=($baseDir . "/entrypoint.sh") mode=https } on-error={');
   L.push('  :error "failed to download entrypoint.sh - check internet/DNS"');
   L.push('}');
@@ -493,43 +511,31 @@ function buildSetup(c){
   if(c.useBridge){
     L.push(':do { /interface/bridge/port/add bridge=$bridgeName interface=$vethName } on-error={}');
   } else {
-    L.push('# No bridge: router is the edge gateway - route to the veth directly');
     L.push(':do { /ip/address/add address=("$containerGW/" . $containerMask) interface=$vethName } on-error={}');
     L.push(':do { /ip/firewall/nat/add chain=srcnat action=masquerade src-address=("$containerIP/32") comment=($tag . "-snat") } on-error={}');
   }
-  L.push('# Single mount point (entrypoint.sh + mysql + data + web + container inside)');
   L.push(':do { /container/mounts/add list=$mntList src=$baseDir dst="/mikrobill-data" } on-error={}');
-  L.push('# Env vars (property is list=, referenced by envlist=)');
+  L.push('# Env: minimum only (MB_VERSION + optional passwords).');
   L.push(':do {');
-  L.push('  /container/envs/add list=$containerName key="DB_NAME" value="mikrobill"');
-  L.push('  /container/envs/add list=$containerName key="DB_USER" value="mikrobill"');
   L.push('  /container/envs/add list=$containerName key="MB_VERSION" value="'+c.mver+'"');
   if(c.db) L.push('  /container/envs/add list=$containerName key="DB_PASSWORD" value="'+rsc(c.db)+'"');
   if(c.admin) L.push('  /container/envs/add list=$containerName key="ADMIN_PASSWORD" value="'+rsc(c.admin)+'"');
-  // [NEW] WordPress envs
+  L.push('} on-error={}');
   if(c.wpen){
     var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
-    var wpFull='www.'+wd;
-    var lkFull=c.wplkprefix.toLowerCase()+'.'+wd;
-    L.push('  /container/envs/add list=$containerName key="ENABLE_WP" value="1"');
-    L.push('  /container/envs/add list=$containerName key="CONTAINER_IP" value="'+c.ip+'"');
-    L.push('  /container/envs/add list=$containerName key="CONTAINER_MASK" value="'+c.mask+'"');
-    L.push('  /container/envs/add list=$containerName key="WP_DOMAIN" value="'+wpFull+'"');
-    L.push('  /container/envs/add list=$containerName key="WP_LK_PREFIX" value="'+c.wplkprefix+'"');
-    L.push('  /container/envs/add list=$containerName key="MB_DOMAIN" value="'+lkFull+'"');
+    var line=c.wplkprefix.toLowerCase()+'.'+wd+' www.'+wd+' '+wd;
+    L.push('# domains.conf (file-mode): order = ACME -d order, first = LK.');
+    L.push('# IMPORTANT: set MikroBILL GUI HTTPS = "external hosting" so core stays passive.');
+    L.push(':do { /file/remove [find where name=($baseDir . "/domains.conf")] } on-error={}');
+    L.push('/file/add name=($baseDir . "/domains.conf") contents="'+line+'"');
   }
-  L.push('} on-error={}');
-  if(c.wpen) L.push('# WP domains: WP_DOMAIN (site), MB_DOMAIN (LK). MikroBILL ACME includes them as SAN in certificate.');
-  if(c.wpen) L.push('# WP requires: DNS A for www/<LK> pointing to white IP; NAT 80/443 to container; RouterOS www service disabled on port 80.');
-  if(!c.db) L.push('# DB password left empty: entrypoint.sh auto-generates it into /mikrobill-data/secrets/db_password');
+  if(!c.db) L.push('# DB password left empty: auto-generated into /mikrobill-data/secrets/db_password');
   if(!c.admin) L.push('# Admin password left empty: auto-generated into /mikrobill-data/secrets/admin_password (login: Admin)');
   L.push('# Container');
   L.push('/container/add remote-image=$dockerImage name=$containerName interface=$vethName envlist=$containerName mountlists=$mntList root-dir=($baseDir . "/container") shm-size=256.0MiB logging=yes start-on-boot=$startBoot entrypoint=/bin/bash cmd=/mikrobill-data/entrypoint.sh');
   L.push(':do { /container/start [find where name=$containerName] } on-error={}');
   L.push('# NAT');
   L.push(':if ($addNat = "yes") do={');
-  L.push('  # One rule: only the white IP reaches the container');
-  L.push('  # 3306 publishes MariaDB - cover it with a filter rule if not needed');
   L.push('  :do { /ip/firewall/nat/add chain=dstnat protocol=tcp dst-address=$whiteIP dst-port=80,443,3306,7402 action=dst-nat to-addresses=$containerIP comment=($tag . "-nat") } on-error={}');
   L.push('}');
   L.push('');
@@ -538,7 +544,8 @@ function buildSetup(c){
   L.push(':log info ("Web: http://" . $containerIP . " (once the silent install finishes)")');
   return L.join('\n');
 }
- 
+
+/* ===== BLOCK 16: buildUninst ===== */
 function buildUninst(c){
   var L=[];
   L.push('# MikroBILL uninstall - config/NAT/veth removed, data kept on disk');
@@ -552,7 +559,6 @@ function buildUninst(c){
   L.push(':do { /container/remove [find where name=$containerName] } on-error={}');
   L.push(':do { /container/envs/remove [find where list=$containerName] } on-error={}');
   L.push(':do { /container/mounts/remove [find where list=$mntList] } on-error={}');
-  L.push('# Only OUR objects: tagged mb-<name> at install; MikroBILL own NAT rules stay untouched');
   L.push(':do { /ip/firewall/nat/remove [find where comment~$tag] } on-error={}');
   L.push(':do { /ip/address/remove [find where interface=$vethName] } on-error={}');
   L.push(':do { /interface/bridge/port/remove [find where interface=$vethName] } on-error={}');
@@ -566,6 +572,8 @@ function buildUninst(c){
   return L.join('\n');
 }
 
+/* ===== BLOCK 17: buildDiag =====
+   DNS-проверки доменов убраны: домены теперь из domains.conf/серта, не из формы. */
 function buildDiag(c){
   var L=[];
   L.push('# ============================================================');
@@ -573,15 +581,12 @@ function buildDiag(c){
   L.push('# ============================================================');
   L.push(':local problems 0');
   L.push(':local disk "'+c.disk+'"');
-  
   L.push(':log info ("RouterOS: " . [/system/resource/get version])');
   L.push(':log info ("Architecture: " . [/system/resource/get architecture-name] . " (image is amd64)")');
-  L.push(':log info ("Cores: " . [/system/resource/get cpu-count] . ", free memory: " . ([/system/resource/get free-memory] / 1048576) . " MB")');
-  
+  L.push(':log info ("Cores: " . [/system/resource/get cpu-count] . ", free memory: " . ([/system/resource/get free-memory] / 1024 / 1024) . " MB")');
   L.push(':local hasCont false');
   L.push(':do { :if ([:len [/system/package/find where name~"container"]] > 0) do={ :set hasCont true } } on-error={}');
   L.push(':if (!$hasCont) do={ :log warning " ! container package not installed"; :set problems ($problems + 1) } else={ :log info "ok: container package" }');
-  
   L.push(':local dmC false; :local dmF false');
   L.push(':do { :set dmC [/system/device-mode/get container] } on-error={}');
   L.push(':do { :set dmF [/system/device-mode/get fetch] } on-error={}');
@@ -590,31 +595,23 @@ function buildDiag(c){
   L.push('  :log info "   /system/device-mode/update container=yes fetch=yes"');
   L.push('  :set problems ($problems + 1)');
   L.push('} else={ :log info "ok: device-mode allows container and fetch" }');
-  
   L.push(':local yr [:tonum [:pick [/system/clock/get date] 0 4]]');
   L.push(':if ([:typeof $yr] = "nil" or $yr < 2024) do={ :log warning (" ! clock says " . [/system/clock/get date]); :set problems ($problems + 1) } else={ :log info "ok: clock looks sane" }');
-  
   L.push(':local dns [/ip/dns/get servers]');
   L.push(':if ([:len $dns] = 0) do={ :log warning " ! no DNS servers"; :set problems ($problems + 1) } else={ :log info ("ok: DNS " . [:tostr $dns]) }');
-  
   L.push(':do { :resolve "raw.githubusercontent.com"; :log info "ok: raw.githubusercontent.com resolves" } on-error={ :log warning " ! cannot resolve raw.githubusercontent.com"; :set problems ($problems + 1) }');
-  
   L.push(':if ([:len [/file/find where name=$disk]] = 0) do={ :log warning (" ! storage " . $disk . " not found"); :set problems ($problems + 1) } else={ :log info ("ok: storage " . $disk . " present") }');
-  
   L.push(':local freeB 0');
   L.push(':do { :set freeB [/disk/get [find where mount-point=$disk] free] } on-error={}');
   L.push(':if ($freeB > 0) do={ :log info ("ok: " . ($freeB / 1048576) . " MB free on " . $disk) } else={ :log warning (" ! cannot read free space of " . $disk); :set problems ($problems + 1) }');
-  
   if(c.useBridge){
     L.push(':if ([:len [/interface/bridge/find where name="'+c.bridge+'"]] = 0) do={ :log warning " ! bridge '+c.bridge+' not found"; :set problems ($problems + 1) } else={ :log info "ok: bridge '+c.bridge+' present" }');
   } else {
     L.push(':log info "ok: routed veth mode - no bridge required"');
   }
-  
   L.push(':local already [:len [/container/find]]');
   L.push(':if ($already > 0) do={ :log info ("Containers already on this router: " . $already) }');
   L.push('');
-  
   L.push(':log info "Optional disk benchmark (read-only, ~10 s, loads the disk):"');
   L.push('/disk/test disk='+c.disk+' direction=read pattern=sequential duration=5s block-size=64KiB thread-count=1 entries-to-show=1');
   L.push('/disk/test disk='+c.disk+' direction=read pattern=random duration=5s block-size=4KiB thread-count=1 entries-to-show=1');
@@ -622,22 +619,18 @@ function buildDiag(c){
   L.push(':log info "How to read: random 4K IOPS: HDD ~ 100-200, SSD >= 1000 <- what MariaDB feels"');
   L.push(':log info "NEVER use direction=write on a live disk."');
   L.push('');
-  
-  // [NEW] WordPress checks
   if(c.wpen){
-    var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
-    var wpFull='www.'+wd;
-    var lkFull=c.wplkprefix.toLowerCase()+'.'+wd;
-    L.push(':log info "--- WordPress checks ---"');
-    L.push(':do { :resolve "'+wpFull+'"; :log info "ok: '+wpFull+' resolves" } on-error={ :log warning " ! '+wpFull+' does not resolve - check DNS A record (must point to white IP)"; :set problems ($problems + 1) }');
-    L.push(':do { :resolve "'+lkFull+'"; :log info "ok: '+lkFull+' resolves" } on-error={ :log warning " ! '+lkFull+' does not resolve - check DNS A record"; :set problems ($problems + 1) }');
+    L.push(':log info "--- WordPress (file-mode) checks ---"');
     L.push(':local wpFree 0');
     L.push(':do { :set wpFree [/disk/get [find where mount-point=$disk] free] } on-error={}');
     L.push(':if ($wpFree > 0 and $wpFree < 2147483648) do={ :log warning " ! WordPress needs 2 GB+ free"; :set problems ($problems + 1) } else={ :if ($wpFree > 0) do={ :log info "ok: free space for WordPress" } }');
+    L.push(':if ([:len [/file/find where name=($disk . "/domains.conf")]] = 0) do={ :log info "note: domains.conf not seeded yet (legacy mode until created)" } else={ :log info "ok: domains.conf present (file-mode)" }');
   }
   L.push(':if ($problems = 0) do={ :log info "=== Router is ready ===" } else={ :log warning ("=== " . $problems . " thing(s) to fix first ===") }');
   return L.join('\n');
 }
+
+/* ===== BLOCK 18: buildBootstrap + gist delivery ===== */
 function buildBootstrap(c,gist,base){
   var L=[], ts=new Date().toISOString().slice(0,19).replace('T',' ');
   L.push('# ============================================================');
@@ -709,84 +702,57 @@ async function publishGist(){
   }
 }
 function copyBootstrapCmd(){
-  var cmdBox = document.getElementById('gistCmd');
+  var cmdBox=document.getElementById('gistCmd');
   if(!cmdBox || !cmdBox.textContent){ return; }
-  
-  var txt = cmdBox.textContent.trim();
-  
+  var txt=cmdBox.textContent.trim();
   if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(txt).then(function(){
-      showCopyFeedback();
-    }).catch(function(){
-      fallbackCopy(txt);
-    });
-  } else {
-    fallbackCopy(txt);
-  }
+    navigator.clipboard.writeText(txt).then(function(){ showCopyFeedback(); }).catch(function(){ fallbackCopy(txt); });
+  } else { fallbackCopy(txt); }
 }
-
 function showCopyFeedback(){
-  var btn = document.querySelector('#gistCmdBtns button');
+  var btn=document.querySelector('#gistCmdBtns button');
   if(!btn) return;
-  var origText = btn.textContent;
-  btn.textContent = '✓ ' + t('copyCmd');
-  btn.disabled = true;
-  setTimeout(function(){
-    btn.textContent = origText;
-    btn.disabled = false;
-  }, 2000);
+  var orig=btn.textContent;
+  btn.textContent='✓ ' + t('copyCmd');
+  btn.disabled=true;
+  setTimeout(function(){ btn.textContent=orig; btn.disabled=false; },2000);
 }
-
 function fallbackCopy(txt){
-  var ta = document.createElement('textarea');
-  ta.value = txt;
-  ta.style.position = 'fixed';
-  ta.style.left = '-9999px';
-  document.body.appendChild(ta);
-  ta.select();
-  try{ document.execCommand('copy'); } catch(e){}
+  var ta=document.createElement('textarea');
+  ta.value=txt; ta.style.position='fixed'; ta.style.left='-9999px';
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
   document.body.removeChild(ta);
   showCopyFeedback();
 }
 async function deleteGist(){
   if(!_currentGistId){ return; }
-  if(!confirm(cur==='ru' 
+  if(!confirm(cur==='ru'
     ? 'Удалить gist со скриптами? Скрипты mikrobill-setup/uninstall/check на роутере останутся работать, но ссылка для новых установок станет недоступна.'
     : 'Delete gist with scripts? mikrobill-setup/uninstall/check on the router will keep working, but the URL for new installs will be gone.'
   )){ return; }
-  
-  var btn = document.getElementById('gistDelBtn');
-  btn.disabled = true;
-  btn.textContent = cur==='ru' ? 'Удаляю...' : 'Deleting...';
-  
-  try {
-    var resp = await fetch('https://api.github.com/gists/' + _currentGistId, {
-      method: 'DELETE',
-      headers: gistHeaders()
-    });
-    
-    if(!resp.ok && resp.status !== 204){
-      throw new Error('DELETE ' + resp.status);
-    }
-    
-    _currentGistId = null;
-    document.getElementById('gistCmd').style.display = 'none';
-    document.getElementById('gistCmdBtns').style.display = 'none';
-    document.getElementById('gistDelBtn').style.display = 'none';
-    
-    var msgBox = document.getElementById('gistMsg');
-    msgBox.style.display = '';
-    msgBox.textContent = cur==='ru'
+  var btn=document.getElementById('gistDelBtn');
+  btn.disabled=true; btn.textContent=cur==='ru'?'Удаляю...':'Deleting...';
+  try{
+    var resp=await fetch('https://api.github.com/gists/'+_currentGistId,{ method:'DELETE', headers:gistHeaders() });
+    if(!resp.ok && resp.status !== 204){ throw new Error('DELETE '+resp.status); }
+    _currentGistId=null;
+    document.getElementById('gistCmd').style.display='none';
+    document.getElementById('gistCmdBtns').style.display='none';
+    document.getElementById('gistDelBtn').style.display='none';
+    var msgBox=document.getElementById('gistMsg');
+    msgBox.style.display='';
+    msgBox.textContent=cur==='ru'
       ? '✓ Gist удалён. Скрипты на роутере работают независимо от GitHub.'
       : '✓ Gist deleted. Scripts on the router work independently of GitHub.';
-  } catch(err) {
-    alert((cur==='ru' ? 'Ошибка удаления: ' : 'Delete failed: ') + err.message);
-    btn.disabled = false;
-    btn.textContent = cur==='ru' ? 'Удалить Gist' : 'Delete Gist';
+  }catch(err){
+    alert((cur==='ru'?'Ошибка удаления: ':'Delete failed: ')+err.message);
+    btn.disabled=false; btn.textContent=cur==='ru'?'Удалить Gist':'Delete Gist';
   }
 }
 
- function applyCollapse(preId,btnId){
+/* ===== BLOCK 19: ui helpers + render + init ===== */
+function applyCollapse(preId,btnId){
   var pre=document.getElementById(preId), btn=document.getElementById(btnId);
   if(!pre||!btn) return;
   if((pre.textContent||'').split('\n').length>18){ pre.classList.add('collapsed'); btn.textContent=t('expand'); }
@@ -817,9 +783,9 @@ function render(){
     ['pre-setup','pre-uninst','pre-diag'].forEach(function(id){
       document.getElementById(id).textContent=t('phSelect');
     });
-    _currentGistId = null;
-    document.getElementById('gistDelBtn').style.display = 'none';
-    document.getElementById('gistMsg').style.display = 'none';
+    _currentGistId=null;
+    document.getElementById('gistDelBtn').style.display='none';
+    document.getElementById('gistMsg').style.display='none';
     document.getElementById('gistCmdBtns').style.display='none';
     document.getElementById('pre-bootstrap').textContent=t('phGist');
     document.getElementById('gistCmd').style.display='none';
