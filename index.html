@@ -145,10 +145,12 @@ h2{font-size:15px;margin:0 0 8px}
       Пусто / выключено = файла нет = legacy-mode (ACME ядра через GUI). -->
  <div class="fblock">
   <div class="fbtitle" data-i18n="b6"></div>
-  <label class="chk"><input type="checkbox" id="wpen"><span data-i18n="wpEnable"></span></label>
+  <div class="grid">
+   <label><span data-i18n="wpDomain"></span><input id="wpdomain" placeholder="example.com" autocomplete="off"></label>
+   <label class="chk"><input type="checkbox" id="wpen"><span data-i18n="wpEnable"></span></label>
+  </div>
   <div id="wpFields" style="display:none;margin-top:10px">
    <div class="grid">
-    <label><span data-i18n="wpDomain"></span><input id="wpdomain" placeholder="operator.tld" autocomplete="off"></label>
     <label><span data-i18n="wpLkPrefix"></span>
      <select id="wplkprefix">
       <option value="lk" selected>lk</option>
@@ -157,18 +159,12 @@ h2{font-size:15px;margin:0 0 8px}
       <option value="ab">ab</option>
       <option value="__custom">... custom</option>
      </select></label>
-   </div>
-   <div class="grid" style="margin-top:10px">
     <label id="lbl-wplkcustom" style="display:none"><span data-i18n="wpLkCustom"></span><input id="wplkcustom" placeholder="lk" autocomplete="off"></label>
    </div>
-   <p class="hint" style="margin-top:8px" id="wpHint"></p>
   </div>
+  <p class="hint" style="margin-top:8px" id="wpHint"></p>
+  <p class="hint" style="margin-top:8px" data-i18n="noteWp"></p>
  </div>
-
- <p class="hint" style="margin-top:12px" data-i18n="noteImage"></p>
-</div>
-
-<div id="errors" class="err" style="display:none"></div>
 
 <!-- ===== BLOCK 09: output cards setup/uninstall/check ===== -->
 <div class="card">
@@ -278,11 +274,11 @@ ru:{
  eIP:'Некорректный IPv4 (IP контейнера / шлюз / белый IP).', eMask:'Маска: число 1-32.',
  eName:'Имя/папка: латиница, цифры, - и _ (1-30).', eBridge:'Укажите имя bridge.',
  b6:'WordPress-сайт (наши домены / ACME контейнера)',
- wpEnable:'Сеять domains.conf (контейнер сам выпустит серт и поднимет WP)',
- wpDomain:'Основной домен оператора (сайт будет www.<домен>)',
+ wpDomain:'Домен: без WP = адрес ЛК; с WP = базовый домен сайта',
+ wpEnable:'Сайт-визитка WP (www+апекс; ЛК уедет на префикс.домен)',
+ noteWp:'Без галки WP сертификат и vhost делает сам биллинг (GUI: HTTPS=ACME, два клика); обвязка только передаёт домен установщику. Галка WP = сайт: обвязка выпускает мультидоменный серт через domains.conf (ЛК=префикс.домен, сайт=www+апекс); в GUI биллинга переключите HTTPS на «внешнее хостинге». Все имена серта должны заранее резолвиться в белый IP. Добавить сайт позже = сменить режим HTTPS + записать domains.conf + рестарт контейнера (ЛК переедет на префикс, ссылки относительные). Подробно: README.md.',
  wpLkPrefix:'Префикс поддомена для ЛК MikroBILL',
  wpLkCustom:'Свой префикс поддомена ЛК',
- noteWp:'Будет создан domains.conf (порядок: ЛК, www, apex). ACME/https/cron ведёт контейнер; в GUI ядра выберите HTTPS = «внешнее хостинге», чтобы ядро не конфликтовало. Без файла — legacy: серт выпускает ядро через GUI, WP поднимется по SAN после рестарта.',
  eWpDomain:'WordPress: укажите корректный домен, напр. operator.tld',
  eWpLkPrefix:'WordPress: префикс ЛК — латиница/цифры/дефис (1-20)'
 },
@@ -319,11 +315,11 @@ en:{
  eIP:'Invalid IPv4 (container IP / gateway / white IP).', eMask:'Mask: number 1-32.',
  eName:'Name/folder: letters, digits, - and _ (1-30).', eBridge:'Provide the bridge name.',
  b6:'WordPress site (our domains / container ACME)',
- wpEnable:'Seed domains.conf (container issues cert and brings up WP)',
- wpDomain:'Operator main domain (site will be www.<domain>)',
+ wpDomain:'Domain: without WP = LK address; with WP = site base domain',
+ wpEnable:'WP business-card site (www+apex; LK moves to prefix.domain)',
+ noteWp:'Without WP the billing itself issues cert and vhost (GUI: HTTPS=ACME, two clicks); the wrapper only passes the domain to the installer. With WP the wrapper issues a multi-domain cert via domains.conf (LK=prefix.domain, site=www+apex); set billing GUI HTTPS to "external hosting". All cert names must resolve to the white IP beforehand. Adding the site later = switch HTTPS mode + write domains.conf + restart container (LK moves to prefix; links are relative). Details: README.md.',
  wpLkPrefix:'Subdomain prefix for MikroBILL client area',
  wpLkCustom:'Custom subdomain prefix',
- noteWp:'Creates domains.conf (order: LK, www, apex). ACME/https/cron owned by the container; set MikroBILL GUI HTTPS = "external hosting" so the core does not conflict. Without the file - legacy: core issues cert via GUI, WP comes up from SAN after restart.',
  eWpDomain:'WordPress: provide a valid domain, e.g. operator.tld',
  eWpLkPrefix:'WordPress: LK prefix must be letters/digits/hyphen (1-20)'
 }};
@@ -382,10 +378,22 @@ function validate(c){
   if(!isIP(c.ip)||!isIP(c.gw)) e.push(t('eIP'));
   if(!/^\d{1,2}$/.test(c.mask)||Number(c.mask)<1||Number(c.mask)>32) e.push(t('eMask'));
   if(c.nat && !isIP(c.whiteIp)) e.push(t('eWhiteIp'));
-  if(c.wpen){
-    if(!isDomain(c.wpdomain.toLowerCase().replace(/^www\./,''))) e.push(t('eWpDomain'));
-    if(!isLkPrefix(c.wplkprefix.toLowerCase())) e.push(t('eWpLkPrefix'));
-  }
+// validate: домен опционален без WP, обязателен с WP
+if(c.wpen){
+  if(!isDomain(c.wpdomain.toLowerCase().replace(/^www\./,''))) e.push(t('eWpDomain'));
+  if(!isLkPrefix(c.wplkprefix.toLowerCase())) e.push(t('eWpLkPrefix'));
+} else if(c.wpdomain){
+  if(!isDomain(c.wpdomain.toLowerCase().replace(/^www\./,''))) e.push(t('eWpDomain'));
+}
+// updateUi / wpHint
+var d=val('wpdomain').toLowerCase().replace(/^www\./,'');
+var lk=val('wplkprefix'); if(lk==='__custom') lk=val('wplkcustom');
+var hint=document.getElementById('wpHint');
+if(document.getElementById('wpen').checked && d && lk && isDomain(d) && isLkPrefix(lk)){
+  hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+lk+'.'+d+' | '+(cur==='ru'?'сайт: ':'site: ')+'www.'+d+' + '+d+' (ACME '+(cur==='ru'?'обвязки':'wrapper')+')';
+} else if(d && isDomain(d)){
+  hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+d+' (ACME '+(cur==='ru'?'биллинга':'billing')+')';
+} else { hint.textContent=t('noteWp'); }
   return e;
 }
 function updateUi(){
@@ -521,14 +529,18 @@ function buildSetup(c){
   if(c.db) L.push('  /container/envs/add list=$containerName key="DB_PASSWORD" value="'+rsc(c.db)+'"');
   if(c.admin) L.push('  /container/envs/add list=$containerName key="ADMIN_PASSWORD" value="'+rsc(c.admin)+'"');
   L.push('} on-error={}');
-  if(c.wpen){
-    var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
-    var line=c.wplkprefix.toLowerCase()+'.'+wd+' www.'+wd+' '+wd;
-    L.push('# domains.conf (file-mode): order = ACME -d order, first = LK.');
-    L.push('# IMPORTANT: set MikroBILL GUI HTTPS = "external hosting" so core stays passive.');
-    L.push(':do { /file/remove [find where name=($baseDir . "/domains.conf")] } on-error={}');
-    L.push('/file/add name=($baseDir . "/domains.conf") contents="'+line+'"');
-  }
+if(c.wpen){
+  var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
+  var line=c.wplkprefix.toLowerCase()+'.'+wd+' www.'+wd+' '+wd;
+  L.push('# domains.conf (file-mode): order = ACME -d order, first = LK.');
+  L.push('# IMPORTANT: set MikroBILL GUI HTTPS = "external hosting" so core stays passive.');
+  L.push(':do { /file/remove [find where name=($baseDir . "/domains.conf")] } on-error={}');
+  L.push('/file/add name=($baseDir . "/domains.conf") contents="'+line+'"');
+} else if(c.wpdomain){
+  // ЛК-only (legacy): домен только установщику; ACME/vhost делает биллинг.
+  var wd2=c.wpdomain.toLowerCase().replace(/^www\./,'');
+  L.push('  /container/envs/add list=$containerName key="MB_DOMAIN" value="'+wd2+'"');
+}
   if(!c.db) L.push('# DB password left empty: auto-generated into /mikrobill-data/secrets/db_password');
   if(!c.admin) L.push('# Admin password left empty: auto-generated into /mikrobill-data/secrets/admin_password (login: Admin)');
   L.push('# Container');
@@ -619,13 +631,18 @@ function buildDiag(c){
   L.push(':log info "How to read: random 4K IOPS: HDD ~ 100-200, SSD >= 1000 <- what MariaDB feels"');
   L.push(':log info "NEVER use direction=write on a live disk."');
   L.push('');
-  if(c.wpen){
-    L.push(':log info "--- WordPress (file-mode) checks ---"');
-    L.push(':local wpFree 0');
-    L.push(':do { :set wpFree [/disk/get [find where mount-point=$disk] free] } on-error={}');
-    L.push(':if ($wpFree > 0 and $wpFree < 2147483648) do={ :log warning " ! WordPress needs 2 GB+ free"; :set problems ($problems + 1) } else={ :if ($wpFree > 0) do={ :log info "ok: free space for WordPress" } }');
-    L.push(':if ([:len [/file/find where name=($disk . "/domains.conf")]] = 0) do={ :log info "note: domains.conf not seeded yet (legacy mode until created)" } else={ :log info "ok: domains.conf present (file-mode)" }');
-  }
+if(c.wpen){
+  var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
+  var names=[c.wplkprefix.toLowerCase()+'.'+wd,'www.'+wd,wd];
+  L.push(':log info "--- WordPress (file-mode) DNS checks ---"');
+  names.forEach(function(n){
+    L.push(':do { :resolve "'+n+'"; :log info "ok: '+n+' resolves" } on-error={ :log warning " ! '+n+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
+  });
+  // + существующие проверки места и наличия domains.conf
+} else if(c.wpdomain){
+  var wd2=c.wpdomain.toLowerCase().replace(/^www\./,'');
+  L.push(':do { :resolve "'+wd2+'"; :log info "ok: '+wd2+' resolves" } on-error={ :log warning " ! '+wd2+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
+}
   L.push(':if ($problems = 0) do={ :log info "=== Router is ready ===" } else={ :log warning ("=== " . $problems . " thing(s) to fix first ===") }');
   return L.join('\n');
 }
