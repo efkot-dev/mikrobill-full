@@ -26,6 +26,7 @@
        17 js: buildDiag
        18 js: buildBootstrap + gist delivery
        19 js: ui helpers + render + init
+       20 js: DoH DNS check
      ========================================================================= -->
 <style>
 :root{--bg:#0f172a;--panel:#1e293b;--line:#334155;--tx:#e2e8f0;--mut:#94a3b8;--ok:#86efac;--ac:#2563eb}
@@ -163,6 +164,10 @@ h2{font-size:15px;margin:0 0 8px}
    </div>
   </div>
   <p class="hint" style="margin-top:8px" id="wpHint"></p>
+  <div class="btns">
+   <button class="sec" id="dnsBtn" onclick="checkDns()" data-i18n="dnsBtn"></button>
+  </div>
+  <pre id="dnsResult" style="max-height:160px;display:none"></pre>
   <p class="hint" style="margin-top:8px" data-i18n="noteWp"></p>
  </div>
 
@@ -280,7 +285,12 @@ ru:{
  wpLkPrefix:'Префикс поддомена для ЛК MikroBILL',
  wpLkCustom:'Свой префикс поддомена ЛК',
  eWpDomain:'WordPress: укажите корректный домен, напр. operator.tld',
- eWpLkPrefix:'WordPress: префикс ЛК — латиница/цифры/дефис (1-20)'
+ eWpLkPrefix:'WordPress: префикс ЛК — латиница/цифры/дефис (1-20)',
+ dnsBtn:'Проверить DNS (DoH)', dnsWait:'Проверяю...',
+ dnsNoNames:'Укажите домен (и префикс при WP) для проверки.',
+ dnsFail:'DoH недоступен (offline/блокировка). Используйте check.rsc на роутере.',
+ dnsNoResolve:'не резолвится',
+ dnsMismatch:'резолвится в {ip}, ожидался белый IP {want}',
 },
 en:{
  title:'MikroBILL — RouterOS 7 script generator',
@@ -321,7 +331,12 @@ en:{
  wpLkPrefix:'Subdomain prefix for MikroBILL client area',
  wpLkCustom:'Custom subdomain prefix',
  eWpDomain:'WordPress: provide a valid domain, e.g. operator.tld',
- eWpLkPrefix:'WordPress: LK prefix must be letters/digits/hyphen (1-20)'
+ eWpLkPrefix:'WordPress: LK prefix must be letters/digits/hyphen (1-20)',
+ dnsBtn:'Check DNS (DoH)', dnsWait:'Checking...',
+ dnsNoNames:'Enter a domain (and prefix when WP) to check.',
+ dnsFail:'DoH unavailable (offline/blocked). Use check.rsc on the router.',
+ dnsNoResolve:'does not resolve',
+ dnsMismatch:'resolves to {ip}, expected white IP {want}',
 }};
 
 /* ===== BLOCK 13: helpers + validation ===== */
@@ -378,22 +393,12 @@ function validate(c){
   if(!isIP(c.ip)||!isIP(c.gw)) e.push(t('eIP'));
   if(!/^\d{1,2}$/.test(c.mask)||Number(c.mask)<1||Number(c.mask)>32) e.push(t('eMask'));
   if(c.nat && !isIP(c.whiteIp)) e.push(t('eWhiteIp'));
-// validate: домен опционален без WP, обязателен с WP
-if(c.wpen){
-  if(!isDomain(c.wpdomain.toLowerCase().replace(/^www\./,''))) e.push(t('eWpDomain'));
-  if(!isLkPrefix(c.wplkprefix.toLowerCase())) e.push(t('eWpLkPrefix'));
-} else if(c.wpdomain){
-  if(!isDomain(c.wpdomain.toLowerCase().replace(/^www\./,''))) e.push(t('eWpDomain'));
-}
-// updateUi / wpHint
-var d=val('wpdomain').toLowerCase().replace(/^www\./,'');
-var lk=val('wplkprefix'); if(lk==='__custom') lk=val('wplkcustom');
-var hint=document.getElementById('wpHint');
-if(document.getElementById('wpen').checked && d && lk && isDomain(d) && isLkPrefix(lk)){
-  hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+lk+'.'+d+' | '+(cur==='ru'?'сайт: ':'site: ')+'www.'+d+' + '+d+' (ACME '+(cur==='ru'?'обвязки':'wrapper')+')';
-} else if(d && isDomain(d)){
-  hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+d+' (ACME '+(cur==='ru'?'биллинга':'billing')+')';
-} else { hint.textContent=t('noteWp'); }
+  if(c.wpen){
+    if(!isDomain(c.wpdomain.toLowerCase().replace(/^www\./,''))) e.push(t('eWpDomain'));
+    if(!isLkPrefix(c.wplkprefix.toLowerCase())) e.push(t('eWpLkPrefix'));
+  } else if(c.wpdomain){
+    if(!isDomain(c.wpdomain.toLowerCase().replace(/^www\./,''))) e.push(t('eWpDomain'));
+  }
   return e;
 }
 function updateUi(){
@@ -408,14 +413,13 @@ function updateUi(){
   document.getElementById('lbl-wplkcustom').style.display =
       (val('wplkprefix')==='__custom') ? '' : 'none';
   var d=val('wpdomain').toLowerCase().replace(/^www\./,'');
-  var lk=val('wplkprefix');
-  if(lk==='__custom') lk=val('wplkcustom');
+  var lk=val('wplkprefix'); if(lk==='__custom') lk=val('wplkcustom');
   var hint=document.getElementById('wpHint');
-  if(d && lk && isDomain(d) && isLkPrefix(lk)){
-    hint.textContent=(cur==='ru'?'Итог: ЛК ':'Result: LK ')+lk+'.'+d+' | сайт www.'+d+' | apex '+d;
-  } else {
-    hint.textContent=t('noteWp');
-  }
+  if(document.getElementById('wpen').checked && d && lk && isDomain(d) && isLkPrefix(lk)){
+    hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+lk+'.'+d+' | '+(cur==='ru'?'сайт: ':'site: ')+'www.'+d+' + '+d;
+  } else if(d && isDomain(d)){
+    hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+d+' (ACME '+(cur==='ru'?'биллинга':'billing')+')';
+  } else { hint.textContent=t('noteWp'); }
 }
 
 /* ===== BLOCK 15: buildSetup =====
@@ -523,24 +527,23 @@ function buildSetup(c){
     L.push(':do { /ip/firewall/nat/add chain=srcnat action=masquerade src-address=("$containerIP/32") comment=($tag . "-snat") } on-error={}');
   }
   L.push(':do { /container/mounts/add list=$mntList src=$baseDir dst="/mikrobill-data" } on-error={}');
-  L.push('# Env: minimum only (MB_VERSION + optional passwords).');
+  L.push('# Env: minimum only (MB_VERSION + optional passwords + LK domain for installer).');
   L.push(':do {');
   L.push('  /container/envs/add list=$containerName key="MB_VERSION" value="'+c.mver+'"');
   if(c.db) L.push('  /container/envs/add list=$containerName key="DB_PASSWORD" value="'+rsc(c.db)+'"');
   if(c.admin) L.push('  /container/envs/add list=$containerName key="ADMIN_PASSWORD" value="'+rsc(c.admin)+'"');
+  if(!c.wpen && c.wpdomain){
+    L.push('  /container/envs/add list=$containerName key="MB_DOMAIN" value="'+c.wpdomain.toLowerCase().replace(/^www\./,'')+'"');
+  }
   L.push('} on-error={}');
-if(c.wpen){
-  var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
-  var line=c.wplkprefix.toLowerCase()+'.'+wd+' www.'+wd+' '+wd;
-  L.push('# domains.conf (file-mode): order = ACME -d order, first = LK.');
-  L.push('# IMPORTANT: set MikroBILL GUI HTTPS = "external hosting" so core stays passive.');
-  L.push(':do { /file/remove [find where name=($baseDir . "/domains.conf")] } on-error={}');
-  L.push('/file/add name=($baseDir . "/domains.conf") contents="'+line+'"');
-} else if(c.wpdomain){
-  // ЛК-only (legacy): домен только установщику; ACME/vhost делает биллинг.
-  var wd2=c.wpdomain.toLowerCase().replace(/^www\./,'');
-  L.push('  /container/envs/add list=$containerName key="MB_DOMAIN" value="'+wd2+'"');
-}
+  if(c.wpen){
+    var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
+    var line=c.wplkprefix.toLowerCase()+'.'+wd+' www.'+wd+' '+wd;
+    L.push('# domains.conf (file-mode): order = ACME -d order, first = LK.');
+    L.push('# IMPORTANT: set MikroBILL GUI HTTPS = "external hosting" so core stays passive.');
+    L.push(':do { /file/remove [find where name=($baseDir . "/domains.conf")] } on-error={}');
+    L.push('/file/add name=($baseDir . "/domains.conf") contents="'+line+'"');
+  }
   if(!c.db) L.push('# DB password left empty: auto-generated into /mikrobill-data/secrets/db_password');
   if(!c.admin) L.push('# Admin password left empty: auto-generated into /mikrobill-data/secrets/admin_password (login: Admin)');
   L.push('# Container');
@@ -631,18 +634,21 @@ function buildDiag(c){
   L.push(':log info "How to read: random 4K IOPS: HDD ~ 100-200, SSD >= 1000 <- what MariaDB feels"');
   L.push(':log info "NEVER use direction=write on a live disk."');
   L.push('');
-if(c.wpen){
-  var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
-  var names=[c.wplkprefix.toLowerCase()+'.'+wd,'www.'+wd,wd];
-  L.push(':log info "--- WordPress (file-mode) DNS checks ---"');
-  names.forEach(function(n){
-    L.push(':do { :resolve "'+n+'"; :log info "ok: '+n+' resolves" } on-error={ :log warning " ! '+n+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
-  });
-  // + существующие проверки места и наличия domains.conf
-} else if(c.wpdomain){
-  var wd2=c.wpdomain.toLowerCase().replace(/^www\./,'');
-  L.push(':do { :resolve "'+wd2+'"; :log info "ok: '+wd2+' resolves" } on-error={ :log warning " ! '+wd2+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
-}
+  if(c.wpen){
+    var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
+    var names=[c.wplkprefix.toLowerCase()+'.'+wd,'www.'+wd,wd];
+    L.push(':log info "--- WordPress (file-mode) checks ---"');
+    names.forEach(function(n){
+      L.push(':do { :resolve "'+n+'"; :log info "ok: '+n+' resolves" } on-error={ :log warning " ! '+n+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
+    });
+    L.push(':local wpFree 0');
+    L.push(':do { :set wpFree [/disk/get [find where mount-point=$disk] free] } on-error={}');
+    L.push(':if ($wpFree > 0 and $wpFree < 2147483648) do={ :log warning " ! WordPress needs 2 GB+ free"; :set problems ($problems + 1) } else={ :if ($wpFree > 0) do={ :log info "ok: free space for WordPress" } }');
+    L.push(':if ([:len [/file/find where name=($disk . "/domains.conf")]] = 0) do={ :log info "note: domains.conf not seeded (legacy until created)" } else={ :log info "ok: domains.conf present (file-mode)" }');
+  } else if(c.wpdomain){
+    var wd2=c.wpdomain.toLowerCase().replace(/^www\./,'');
+    L.push(':do { :resolve "'+wd2+'"; :log info "ok: '+wd2+' resolves" } on-error={ :log warning " ! '+wd2+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
+  }
   L.push(':if ($problems = 0) do={ :log info "=== Router is ready ===" } else={ :log warning ("=== " . $problems . " thing(s) to fix first ===") }');
   return L.join('\n');
 }
@@ -767,7 +773,46 @@ async function deleteGist(){
     btn.disabled=false; btn.textContent=cur==='ru'?'Удалить Gist':'Delete Gist';
   }
 }
-
+/* ===== BLOCK 20: DoH DNS check (browser-side) ===== */
+async function dnsA(name){
+  var r=await fetch('https://dns.google/resolve?name='+encodeURIComponent(name)+'&type=A',
+                    {headers:{'Accept':'application/dns-json'}});
+  if(!r.ok) throw new Error('DoH HTTP '+r.status);
+  var j=await r.json();
+  return (j.Answer||[]).filter(function(a){return a.type===1;}).map(function(a){return a.data;});
+}
+function dnsNames(c){
+  var d=c.wpdomain.toLowerCase().replace(/^www\./,'');
+  if(!isDomain(d)) return [];
+  if(c.wpen){
+    var lk=c.wplkprefix.toLowerCase();
+    if(!isLkPrefix(lk)) return [];
+    return [lk+'.'+d,'www.'+d,d];
+  }
+  return [d];
+}
+async function checkDns(){
+  var btn=document.getElementById('dnsBtn'), out=document.getElementById('dnsResult');
+  var c=cfg(), names=dnsNames(c);
+  out.style.display='';
+  if(!names.length){ out.textContent=t('dnsNoNames'); return; }
+  var want=(c.nat && isIP(c.whiteIp))?c.whiteIp:'';
+  btn.disabled=true; btn.textContent=t('dnsWait');
+  var lines=[];
+  for(var i=0;i<names.length;i++){
+    var n=names[i], ips=null;
+    try{ ips=await dnsA(n); }catch(e){ ips=null; }
+    if(ips===null){ lines.push('! '+n+': '+t('dnsFail')); continue; }
+    if(!ips.length){ lines.push('! '+n+': '+t('dnsNoResolve')); continue; }
+    if(want && ips.indexOf(want)<0){
+      lines.push('! '+n+': '+t('dnsMismatch').replace('{ip}',ips.join(', ')).replace('{want}',want));
+    } else {
+      lines.push('✓ '+n+' -> '+ips.join(', ')+(want?' (= '+want+')':''));
+    }
+  }
+  btn.disabled=false; btn.textContent=t('dnsBtn');
+  out.textContent=lines.join('\n');
+}
 /* ===== BLOCK 19: ui helpers + render + init ===== */
 function applyCollapse(preId,btnId){
   var pre=document.getElementById(preId), btn=document.getElementById(btnId);
