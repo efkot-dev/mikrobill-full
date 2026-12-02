@@ -105,7 +105,7 @@ if [ "$NEED_INSTALL" = "1" ]; then
 
     echo "First run or repair: installing MikroBILL ($MB_VERSION)..."
 
-    WEB_URL="${WEB_URL:-http://${CONTAINER_IP:-127.0.0.1}}"
+    WEB_URL="${WEB_URL:-http://${MB_DOMAIN:-${CONTAINER_IP:-127.0.0.1}}}"
 
     echo "Container IP: $CONTAINER_IP"
     echo "Web URL: $WEB_URL"
