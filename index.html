@@ -416,11 +416,15 @@ function updateUi(){
   var lk=val('wplkprefix'); if(lk==='__custom') lk=val('wplkcustom');
   var hint=document.getElementById('wpHint');
   if(document.getElementById('wpen').checked && d && lk && isDomain(d) && isLkPrefix(lk)){
+    hint.style.display='';
     hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+lk+'.'+d+' | '+(cur==='ru'?'сайт: ':'site: ')+'www.'+d+' + '+d;
   } else if(d && isDomain(d)){
+    hint.style.display='';
     hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+d+' (ACME '+(cur==='ru'?'биллинга':'billing')+')';
-  } else { hint.textContent=t('noteWp'); }
-}
+  } else {
+    hint.style.display='none';
+    hint.textContent='';
+  }
 
 /* ===== BLOCK 15: buildSetup =====
    Env-минимум: MB_VERSION + опциональные пароли.
