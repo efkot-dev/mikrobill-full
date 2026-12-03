@@ -142,8 +142,7 @@ h2{font-size:15px;margin:0 0 8px}
  </div>
 
  <!-- ===== BLOCK 08: form WordPress / domains seed =====
-      Поля = опциональный seed файла domains.conf (file-mode, ACME контейнера).
-      Пусто / выключено = файла нет = legacy-mode (ACME ядра через GUI). -->
+Домены только из env. Генератор всегда пишет ENABLE_WP/MB_DOMAIN/MB_LK_PREFIX/WEB_URL. -->
  <div class="fblock">
   <div class="fbtitle" data-i18n="b6"></div>
   <div class="grid">
@@ -283,7 +282,6 @@ ru:{
  b6:'WordPress-сайт (наши домены / ACME контейнера)',
  wpDomain:'Домен: без WP = адрес ЛК; с WP = базовый домен сайта',
  wpEnable:'Сайт-визитка WP (www+апекс; ЛК уедет на префикс.домен)',
- noteWp:'Без галки WP сертификат и vhost делает сам биллинг (GUI: HTTPS=ACME, два клика); обвязка только передаёт домен установщику. Галка WP = сайт: обвязка выпускает мультидоменный серт через domains.conf (ЛК=префикс.домен, сайт=www+апекс); в GUI биллинга переключите HTTPS на «внешнее хостинге». Все имена серта должны заранее резолвиться в белый IP. Добавить сайт позже = сменить режим HTTPS + записать domains.conf + рестарт контейнера (ЛК переедет на префикс, ссылки относительные). Подробно: README.md.',
  wpLkPrefix:'Префикс поддомена для ЛК MikroBILL',
  wpLkCustom:'Свой префикс поддомена ЛК',
  eWpDomain:'WordPress: укажите корректный домен, напр. operator.tld',
@@ -293,6 +291,9 @@ ru:{
  dnsFail:'DoH недоступен (offline/блокировка). Используйте check.rsc на роутере.',
  dnsNoResolve:'не резолвится',
  dnsMismatch:'резолвится в {ip}, ожидался белый IP {want}',
+ noteWp:'Домены только из env: генератор всегда пишет ENABLE_WP, MB_DOMAIN, MB_LK_PREFIX и WEB_URL; файл domains.conf не используется. Без галки WP сертификат делает биллинг (GUI: HTTPS=ACME), домен уходит установщику. Галка WP = сайт: обвязка выпускает мультидоменный серт (ЛК=префикс.домен, сайт=www+апекс); в GUI биллинга переключите HTTPS на «внешнем хостинге». Все имена должны заранее резолвиться в белый IP — кнопка «Проверить DNS», без неё код установки не выдаётся. Смена домена на живой установке = правка env контейнера + рестарт (ЛК переедет на префикс, ссылки относительные).',
+ dnsGatePh:'# Код установки заблокирован: домен не прошёл DNS-проверку.\n# Нажмите «Проверить DNS» выше. Все имена (ЛК, www, apex) должны резолвиться в белый IP.',
+ dnsGate:'Сначала пройдите DNS-проверку (кнопка «Проверить DNS»).',
 },
 en:{
  title:'MikroBILL — RouterOS 7 script generator',
@@ -329,7 +330,6 @@ en:{
  b6:'WordPress site (our domains / container ACME)',
  wpDomain:'Domain: without WP = LK address; with WP = site base domain',
  wpEnable:'WP business-card site (www+apex; LK moves to prefix.domain)',
- noteWp:'Without WP the billing itself issues cert and vhost (GUI: HTTPS=ACME, two clicks); the wrapper only passes the domain to the installer. With WP the wrapper issues a multi-domain cert via domains.conf (LK=prefix.domain, site=www+apex); set billing GUI HTTPS to "external hosting". All cert names must resolve to the white IP beforehand. Adding the site later = switch HTTPS mode + write domains.conf + restart container (LK moves to prefix; links are relative). Details: README.md.',
  wpLkPrefix:'Subdomain prefix for MikroBILL client area',
  wpLkCustom:'Custom subdomain prefix',
  eWpDomain:'WordPress: provide a valid domain, e.g. operator.tld',
@@ -339,6 +339,9 @@ en:{
  dnsFail:'DoH unavailable (offline/blocked). Use check.rsc on the router.',
  dnsNoResolve:'does not resolve',
  dnsMismatch:'resolves to {ip}, expected white IP {want}',
+ noteWp:'Domains are env-only: the generator always writes ENABLE_WP, MB_DOMAIN, MB_LK_PREFIX and WEB_URL; no domains.conf file. Without WP the billing core issues the cert (GUI: HTTPS=ACME), domain goes to the installer. With WP the wrapper issues a multi-domain cert (LK=prefix.domain, site=www+apex); set billing GUI HTTPS to "external hosting". All names must resolve to the white IP beforehand — use "Check DNS"; install code is withheld until it passes. Changing the domain on a live install = edit container env + restart (LK moves to the prefix, links are relative).',
+ dnsGatePh:'# Install code blocked: domain failed the DNS check.\n# Click "Check DNS" above. All names (LK, www, apex) must resolve to the white IP.',
+ dnsGate:'Pass the DNS check first ("Check DNS" button).',
 }};
 
 /* ===== BLOCK 13: helpers + validation ===== */
@@ -364,7 +367,7 @@ function isDomain(s){
   if(/^\d+$/.test(p[p.length-1])) return false;
   return true;
 }
-function isLkPrefix(s){ return /^[a-z0-9-]{1,20}$/.test(s); }
+function isLkPrefix(s){ return /^[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$/.test(s) && s!=='www'; }
 function val(id){return document.getElementById(id).value.trim()}
 
 /* ===== BLOCK 14: cfg / validate / updateUi ===== */
@@ -443,7 +446,7 @@ function buildSetup(c){
   L.push('# Version: '+c.mver+' (MB_VERSION)');
   if(c.wpen){
     var wd0=c.wpdomain.toLowerCase().replace(/^www\./,'');
-    L.push('# WP file-mode: domains.conf seeded (LK, www, apex); container owns ACME/https/cron.');
+  L.push('# WP env-mode: container owns ACME/https/cron (LK=prefix.domain, site=www+apex).');
   }
   L.push('# ============================================================');
   L.push('');
@@ -534,22 +537,26 @@ function buildSetup(c){
     L.push(':do { /ip/firewall/nat/add chain=srcnat action=masquerade src-address=("$containerIP/32") comment=($tag . "-snat") } on-error={}');
   }
   L.push(':do { /container/mounts/add list=$mntList src=$baseDir dst="/mikrobill-data" } on-error={}');
-  L.push('# Env: minimum only (MB_VERSION + optional passwords + LK domain for installer).');
+  L.push('# Env: domains are env-only (ENABLE_WP/MB_DOMAIN/MB_LK_PREFIX/WEB_URL). No domains.conf.');
   L.push(':do {');
   L.push('  /container/envs/add list=$containerName key="MB_VERSION" value="'+c.mver+'"');
   if(c.db) L.push('  /container/envs/add list=$containerName key="DB_PASSWORD" value="'+rsc(c.db)+'"');
   if(c.admin) L.push('  /container/envs/add list=$containerName key="ADMIN_PASSWORD" value="'+rsc(c.admin)+'"');
-  if(!c.wpen && c.wpdomain){
-    L.push('  /container/envs/add list=$containerName key="MB_DOMAIN" value="'+c.wpdomain.toLowerCase().replace(/^www\./,'')+'"');
+  L.push('  /container/envs/add list=$containerName key="ENABLE_WP" value="'+(c.wpen?'1':'0')+'"');
+  if(c.wpdomain){
+    var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
+    L.push('  /container/envs/add list=$containerName key="MB_DOMAIN" value="'+wd+'"');
+    if(c.wpen){
+      var lk=c.wplkprefix.toLowerCase();
+      L.push('  /container/envs/add list=$containerName key="MB_LK_PREFIX" value="'+lk+'"');
+      L.push('  /container/envs/add list=$containerName key="WEB_URL" value="https://'+lk+'.'+wd+'"');
+    }
   }
   L.push('} on-error={}');
   if(c.wpen){
-    var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
-    var line=c.wplkprefix.toLowerCase()+'.'+wd+' www.'+wd+' '+wd;
-    L.push('# domains.conf (file-mode): order = ACME -d order, first = LK.');
     L.push('# IMPORTANT: set MikroBILL GUI HTTPS = "external hosting" so core stays passive.');
-    L.push(':do { /file/remove [find where name=($baseDir . "/domains.conf")] } on-error={}');
-    L.push('/file/add name=($baseDir . "/domains.conf") contents="'+line+'"');
+  } else if(c.wpdomain){
+    L.push('# LK-only: core owns ACME via GUI (HTTPS = ACME). Domain goes to installer via MB_DOMAIN.');
   }
   if(!c.db) L.push('# DB password left empty: auto-generated into /mikrobill-data/secrets/db_password');
   if(!c.admin) L.push('# Admin password left empty: auto-generated into /mikrobill-data/secrets/admin_password (login: Admin)');
@@ -595,7 +602,7 @@ function buildUninst(c){
 }
 
 /* ===== BLOCK 17: buildDiag =====
-   DNS-проверки доменов убраны: домены теперь из domains.conf/серта, не из формы. */
+Домены из env. :resolve ниже — подсказка на роутере; жёсткий гейт в браузере (BLOCK 20). */
 function buildDiag(c){
   var L=[];
   L.push('# ============================================================');
@@ -644,14 +651,14 @@ function buildDiag(c){
   if(c.wpen){
     var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
     var names=[c.wplkprefix.toLowerCase()+'.'+wd,'www.'+wd,wd];
-    L.push(':log info "--- WordPress (file-mode) checks ---"');
+    L.push(':log info "--- WordPress (env-mode) checks ---"');
     names.forEach(function(n){
       L.push(':do { :resolve "'+n+'"; :log info "ok: '+n+' resolves" } on-error={ :log warning " ! '+n+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
     });
     L.push(':local wpFree 0');
     L.push(':do { :set wpFree [/disk/get [find where mount-point=$disk] free] } on-error={}');
     L.push(':if ($wpFree > 0 and $wpFree < 2147483648) do={ :log warning " ! WordPress needs 2 GB+ free"; :set problems ($problems + 1) } else={ :if ($wpFree > 0) do={ :log info "ok: free space for WordPress" } }');
-    L.push(':if ([:len [/file/find where name=($disk . "/domains.conf")]] = 0) do={ :log info "note: domains.conf not seeded (legacy until created)" } else={ :log info "ok: domains.conf present (file-mode)" }');
+    
   } else if(c.wpdomain){
     var wd2=c.wpdomain.toLowerCase().replace(/^www\./,'');
     L.push(':do { :resolve "'+wd2+'"; :log info "ok: '+wd2+' resolves" } on-error={ :log warning " ! '+wd2+' does not resolve - A record must point to white IP"; :set problems ($problems + 1) }');
@@ -694,6 +701,7 @@ async function publishGist(){
   var btn=document.getElementById('gistBtn');
   var c=cfg();
   if(!c.disk || validate(c).length){ alert(t('eGistEmpty')); return; }
+       if(dnsNames(c).length && dnsVerified[dnsKey(c)]!==true){ alert(t('dnsGate')); return; }
   if(!_tk.length){ alert(t('eGistToken')); return; }
   btn.disabled=true; btn.textContent=t('gistWait');
   try{
@@ -780,45 +788,61 @@ async function deleteGist(){
     btn.disabled=false; btn.textContent=cur==='ru'?'Удалить Gist':'Delete Gist';
   }
 }
-/* ===== BLOCK 20: DoH DNS check (browser-side) ===== */
-async function dnsA(name){
-  var r=await fetch('https://dns.google/resolve?name='+encodeURIComponent(name)+'&type=A',
-                    {headers:{'Accept':'application/dns-json'}});
-  if(!r.ok) throw new Error('DoH HTTP '+r.status);
-  var j=await r.json();
-  return (j.Answer||[]).filter(function(a){return a.type===1;}).map(function(a){return a.data;});
-}
+/* ===== BLOCK 20: DoH DNS check (browser-side) + generation gate ===== */
+var dnsVerified={};
 function dnsNames(c){
-  var d=c.wpdomain.toLowerCase().replace(/^www\./,'');
+  var d=(c.wpdomain||'').toLowerCase().replace(/^www\./,'');
   if(!isDomain(d)) return [];
   if(c.wpen){
-    var lk=c.wplkprefix.toLowerCase();
+    var lk=(c.wplkprefix||'').toLowerCase();
     if(!isLkPrefix(lk)) return [];
     return [lk+'.'+d,'www.'+d,d];
   }
   return [d];
 }
+function dnsKey(c){
+  var names=dnsNames(c); if(!names.length) return '';
+  var want=(c.nat && isIP(c.whiteIp))?c.whiteIp:'';
+  return names.join('|')+'@'+want;
+}
+async function dnsA(name){
+  var urls=[
+    'https://dns.google/resolve?name='+encodeURIComponent(name)+'&type=A',
+    'https://cloudflare-dns.com/dns-query?name='+encodeURIComponent(name)+'&type=A'
+  ];
+  for(var u=0;u<urls.length;u++){
+    try{
+      var r=await fetch(urls[u],{headers:{'Accept':'application/dns-json'}});
+      if(!r.ok) continue;
+      var j=await r.json();
+      return (j.Answer||[]).filter(function(a){return a.type===1;}).map(function(a){return a.data;});
+    }catch(e){}
+  }
+  throw new Error('DoH unreachable');
+}
 async function checkDns(){
   var btn=document.getElementById('dnsBtn'), out=document.getElementById('dnsResult');
-  var c=cfg(), names=dnsNames(c);
+  var c=cfg(), names=dnsNames(c), key=dnsKey(c);
   out.style.display='';
-  if(!names.length){ out.textContent=t('dnsNoNames'); return; }
+  if(!names.length){ out.textContent=t('dnsNoNames'); dnsVerified[key]=false; render(); return; }
   var want=(c.nat && isIP(c.whiteIp))?c.whiteIp:'';
   btn.disabled=true; btn.textContent=t('dnsWait');
-  var lines=[];
+  var lines=[], allOk=true;
   for(var i=0;i<names.length;i++){
     var n=names[i], ips=null;
     try{ ips=await dnsA(n); }catch(e){ ips=null; }
-    if(ips===null){ lines.push('! '+n+': '+t('dnsFail')); continue; }
-    if(!ips.length){ lines.push('! '+n+': '+t('dnsNoResolve')); continue; }
+    if(ips===null){ lines.push('! '+n+': '+t('dnsFail')); allOk=false; continue; }
+    if(!ips.length){ lines.push('! '+n+': '+t('dnsNoResolve')); allOk=false; continue; }
     if(want && ips.indexOf(want)<0){
-      lines.push('! '+n+': '+t('dnsMismatch').replace('{ip}',ips.join(', ')).replace('{want}',want));
+      lines.push('! '+n+': '+t('dnsMismatch').replace('{ip}',ips.join(', ')).replace('{want}',want)); allOk=false;
     } else {
       lines.push('✓ '+n+' -> '+ips.join(', ')+(want?' (= '+want+')':''));
     }
   }
+  dnsVerified[key]=allOk;
   btn.disabled=false; btn.textContent=t('dnsBtn');
   out.textContent=lines.join('\n');
+  render();
 }
 /* ===== BLOCK 19: ui helpers + render + init ===== */
 function applyCollapse(preId,btnId){
@@ -863,7 +887,8 @@ function render(){
   if(errs.length){ box.style.display='block'; box.textContent=t('errs')+'\n- '+errs.join('\n- '); }
   else { box.style.display='none'; }
   var warn=errs.length?'# !!! DO NOT RUN: fix the errors listed on the page !!!\n\n':'';
-  document.getElementById('pre-setup').textContent=warn+buildSetup(c);
+  var dnsBlocked = dnsNames(c).length>0 && dnsVerified[dnsKey(c)]!==true;
+  document.getElementById('pre-setup').textContent = dnsBlocked ? t('dnsGatePh') : warn+buildSetup(c);
   document.getElementById('pre-uninst').textContent=warn+buildUninst(c);
   document.getElementById('pre-diag').textContent=buildDiag(c);
   applyCollapse('pre-setup','tg-setup');
