@@ -2,13 +2,13 @@
 # ==============================================================================
 # 05-web.sh
 #
-# Apache + ACME (file-mode) + опциональный WordPress.
+# Apache + ACME (env-mode) + опциональный WordPress.
 #
 # Режимы:
-#   file   - есть /mikrobill-data/domains.conf: ACME/https.conf/cron наши;
-#            ядро в GUI должно стоять в "HTTPS на внешнем хостинге".
-#   legacy - файла нет: домены из SAN серта ядра; ACME/https.conf/cron ядра.
-#   none   - источника доменов нет: только base-web ядра, WP не обслуживается.
+#   env  - задан MB_DOMAIN: ACME/https.conf/cron наши; LK=P.X, WP=www.X, apex=X;
+#          ядро в GUI должно стоять в "HTTPS на внешнем хостинге".
+#   none - MB_DOMAIN не задан: только base-web ядра, WP не обслуживается.
+# Домены только из env (MB_DOMAIN/MB_LK_PREFIX). domains.conf и чтение SAN серта убраны.
 #
 # Принципы: source-ится; ошибки WP не роняют контейнер; оффлайн из образа;
 # Apache стартует ВСЕГДА (base-web ядра), ранние выходы его не гасят.
@@ -16,9 +16,9 @@
 # Блоки:
 # 01. Килл-свитч, пути, функции.
 # 02. Сеть / REQ_IP.
-# 03. Env-материализация domains.conf + режим + выбор.
+# 03. Домены из env + выбор LK/WP/apex.
 # 04. Apache: конфиг стадия 1 + старт (всегда).
-# 05. ACME issue + install-cert + cron-guard (только file-mode).
+# 05. ACME issue + install-cert + cron-guard (только env-mode).
 # 06. Apache: стадия 2 (graceful), если серт появился в этом старте.
 # 07. WordPress: секреты/БД/install/upgrade/menu/urls/state.
 # ==============================================================================
@@ -46,7 +46,6 @@ MB_APACHE_DIR="${MB_APACHE_DIR:-/mikrobill-data/apache}"
 MB_APACHE_CONF="${MB_APACHE_DIR}/mb-wp.conf"
 WP_LOG="${WP_LOG:-/mikrobill-data/wp.log}"
 WP_STATE="${WP_DATA}/.wp_state"
-DOMAINS_FILE="${DOMAINS_FILE:-/mikrobill-data/domains.conf}"
 HTTPS_CONF="${HTTPS_CONF:-/etc/apache2/https.conf}"
 ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 WP_SSL_DIR="${WP_SSL_DIR:-/etc/apache2/cert}"
@@ -96,7 +95,7 @@ wp_cert_has_name() {
     case "$name" in www.*) case "$san" in *"dns:*.${name#www.}"*) return 0;; esac;; esac
     return 1
 }
-wp_list_san() { openssl x509 -in "$WP_SSL_CERT" -noout -ext subjectAltName 2>/dev/null | tr ',' '\n' | grep -oiP '(?<=dns:)[^,\s]+' | tr 'A-Z' 'a-z'; }
+
 wp_cert_expired() { openssl x509 -in "$WP_SSL_CERT" -noout -checkend 0 >/dev/null 2>&1 && return 1; return 0; }
 
 # ------------------------------------------------------------------------------
@@ -109,83 +108,37 @@ if [ -n "$WP_ADMIN_NETWORKS" ]; then REQ_IP="$REQ_IP $(printf '%s' "$WP_ADMIN_NE
 REQ_IP=$(printf '%s' "$REQ_IP" | sed 's/^ *//;s/ *$//')
 
 # ------------------------------------------------------------------------------
-# 03. Источник доменов + режим + выбор LK/WP/apex.
-#
-# 03a. Материализация domains.conf из env (env-first):
-#      MB_DOMAIN + MB_LK_PREFIX (дефолт lk) -> файл с маркером автогенерации.
-#      Ручной файл (без маркера) всегда приоритетнее env.
-#      ENABLE_WP=0 вышел в блоке 01: домен без WP уходит установщику (06), не сюда.
+# 03. Домены из env (единственный источник) + выбор LK/WP/apex.
+# MB_DOMAIN + MB_LK_PREFIX (дефолт lk) -> LK=P.X, WP=www.X, apex=X.
+# Смена домена на живой установке = правка env контейнера + рестарт.
+# ENABLE_WP=0 вышел в блоке 01 (домен без WP уходит установщику 06).
 # ------------------------------------------------------------------------------
-MB_DOMAIN="${MB_DOMAIN:-}"
-MB_LK_PREFIX="${MB_LK_PREFIX:-lk}"
+MB_DOMAIN=$(printf '%s' "${MB_DOMAIN:-}" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')
+MB_LK_PREFIX=$(printf '%s' "${MB_LK_PREFIX:-lk}" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')
+[ -n "$MB_LK_PREFIX" ] || MB_LK_PREFIX=lk
 
 mb_valid_domain() { printf '%s' "$1" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'; }
 mb_valid_label()  { printf '%s' "$1" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'; }
 
-if [ -n "$MB_DOMAIN" ]; then
-    MB_DOMAIN=$(printf '%s' "$MB_DOMAIN" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')
-    MB_LK_PREFIX=$(printf '%s' "$MB_LK_PREFIX" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')
-    [ -n "$MB_LK_PREFIX" ] || MB_LK_PREFIX=lk
-    if ! mb_valid_domain "$MB_DOMAIN"; then
-        err "MB_DOMAIN invalid: '${MB_DOMAIN}' - domains.conf not generated"
-    elif ! mb_valid_label "$MB_LK_PREFIX" || [ "$MB_LK_PREFIX" = www ]; then
-        err "MB_LK_PREFIX invalid or reserved: '${MB_LK_PREFIX}' - domains.conf not generated"
-    else
-        _fp="# generated: domain=${MB_DOMAIN} prefix=${MB_LK_PREFIX}"
-        _first=""
-        [ -s "$DOMAINS_FILE" ] && _first=$(head -1 "$DOMAINS_FILE" | sed 's/^\xEF\xBB\xBF//' | tr -d '\r')
-        _write=0
-        if [ ! -s "$DOMAINS_FILE" ]; then
-            _write=1
-        elif printf '%s' "$_first" | grep -q '^# generated: '; then
-            [ "$_first" = "$_fp" ] || _write=1
-        else
-            log "manual domains.conf found - env ignored (manual file wins)"
-        fi
-        if [ "$_write" = 1 ]; then
-            printf '%s\n%s.%s\nwww.%s\n%s\n' \
-                "$_fp" "$MB_LK_PREFIX" "$MB_DOMAIN" "$MB_DOMAIN" "$MB_DOMAIN" > "$DOMAINS_FILE"
-            log "domains.conf generated from env: ${MB_LK_PREFIX}.${MB_DOMAIN} www.${MB_DOMAIN} ${MB_DOMAIN}"
-        fi
-    fi
-fi
-
 MODE=none; LIST=""; LK_DOMAIN=""; WP_DOMAIN=""; APEX=""; WP_CERT=0
-if [ -s "$DOMAINS_FILE" ]; then
-    MODE=file
-    # BOM/CRLF/case/дедуп/комментарии: WinBox-правки и маркер не должны ломать ACME.
-    LIST=$(sed '1s/^\xEF\xBB\xBF//' "$DOMAINS_FILE" | tr -d '\r' | tr 'A-Z' 'a-z' \
-           | tr ' \t' '\n\n' | grep -v '^#' | grep -v '^$' | awk '!seen[$0]++')
-elif wp_resolve_cert && [ -n "$(wp_list_san)" ]; then
-    MODE=legacy
-    LIST=$(wp_list_san)
-fi
-
-if [ -n "$LIST" ]; then
-    LK_DOMAIN=$(printf '%s\n' "$LIST" | head -1)
-    _seen=""
-    while IFS= read -r _n; do
-        [ -n "$_n" ] || continue
-        [ "$_n" = "$LK_DOMAIN" ] && continue
-        case "$_n" in
-            www.*) _a="${_n#www.}"; _w="$_n";;
-            \*.*)  _a="${_n#*.}";  _w="www.$_a";;
-            *)     _a="$_n";       _w="www.$_n";;
-        esac
-        case " $_seen " in *" $_a "*) continue;; esac
-        if [ -n "$WP_DOMAIN" ]; then log "SAN ignored (family selected first): $_n"; continue; fi
-        _seen="$_seen $_a"
-        if wp_cert_has_name "$_w" && wp_cert_has_name "$_a"; then WP_DOMAIN="$_w"; APEX="$_a"
-        elif wp_cert_has_name "$_w"; then WP_DOMAIN="$_w"
-        elif wp_cert_has_name "$_a"; then WP_DOMAIN="$_a"; fi
-    done <<EOF
-$LIST
-EOF
+if [ -n "$MB_DOMAIN" ]; then
+    if ! mb_valid_domain "$MB_DOMAIN"; then
+        err "MB_DOMAIN invalid: '${MB_DOMAIN}' - WordPress not served"
+    elif ! mb_valid_label "$MB_LK_PREFIX" || [ "$MB_LK_PREFIX" = www ]; then
+        err "MB_LK_PREFIX invalid or reserved: '${MB_LK_PREFIX}' - WordPress not served"
+    else
+        MODE=env
+        LK_DOMAIN="${MB_LK_PREFIX}.${MB_DOMAIN}"
+        WP_DOMAIN="www.${MB_DOMAIN}"
+        APEX="${MB_DOMAIN}"
+        LIST="${LK_DOMAIN}
+${WP_DOMAIN}
+${APEX}"
+    fi
 fi
 wp_resolve_cert && WP_CERT=1
 [ "$WP_CERT" = 1 ] && wp_cert_expired && log "WARNING: certificate is expired - serving anyway"
 log "mode=$MODE lk=${LK_DOMAIN:-none} wp=${WP_DOMAIN:-none} apex=${APEX:-none} cert=$WP_CERT"
-
 # ------------------------------------------------------------------------------
 # 04. Apache: конфиг + старт (всегда).
 # ------------------------------------------------------------------------------
@@ -262,9 +215,9 @@ mb_logs_block() { cat <<EOF
 EOF
 }
 
-# file-mode: https.conf наш (Listen 443 + catch-all + LK). legacy: не трогаем.
+# env-mode: https.conf наш (Listen 443 + catch-all + LK).
 wp_write_https() {
-    [ "$MODE" = file ] || return 0
+    [ "$MODE" = env ] || return 0
     if [ "$WP_CERT" != 1 ]; then
         echo "# stub: certificate not issued yet (modules/05-web.sh)" > "$HTTPS_CONF"
     else
@@ -331,29 +284,11 @@ $(mb_logs_block wp-apex)
 </VirtualHost>
 EOF
             fi
-            # legacy: catch-all живёт здесь; file-mode: он в https.conf.
-            if [ "$MODE" != file ]; then
-                cat <<EOF
-<IfModule mod_ssl.c>
+            # catch-all живёт в https.conf (env-mode).
+echo "<IfModule mod_ssl.c>"
+cat <<EOF
 <VirtualHost 0.0.0.0:443>
-    ServerName mb-default.invalid
-$(mb_ssl_block)
-    DocumentRoot ${WEB_DIR}
-    <Directory ${WEB_DIR}>
-        Options -Indexes +FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-$(mb_acme_block)
-$(mb_logs_block wp-default)
-</VirtualHost>
-EOF
-            else
-                echo "<IfModule mod_ssl.c>"
-            fi
-            cat <<EOF
-<VirtualHost 0.0.0.0:443>
-    ServerName ${WP_DOMAIN}
+ServerName ${WP_DOMAIN}
 $(mb_ssl_block)
 $(mb_acme_block)
 $(mb_docroot_block)
@@ -401,10 +336,10 @@ wp_apache_apply() {
 wp_apache_apply || err "Apache apply had errors"
 
 # ------------------------------------------------------------------------------
-# 05. ACME issue + install-cert + cron-guard (только file-mode).
+# 05. ACME issue + install-cert + cron-guard (только env-mode).
 # ------------------------------------------------------------------------------
 NEED_ISSUE=0
-if [ "$MODE" = file ]; then
+if [ "$MODE" = env ]; then
     if [ "$WP_CERT" != 1 ]; then NEED_ISSUE=1
     else
         while IFS= read -r _d; do [ -n "$_d" ] || continue; wp_cert_has_name "$_d" || NEED_ISSUE=1; done <<EOF
@@ -436,7 +371,7 @@ fi
 # ------------------------------------------------------------------------------
 # 06. Apache стадия 2: серт появился в этом старте -> перегенерация + graceful.
 # ------------------------------------------------------------------------------
-if [ "$MODE" = file ] && [ "$NEED_ISSUE" = 1 ]; then
+if [ "$MODE" = env ] && [ "$NEED_ISSUE" = 1 ]; then
     wp_apache_apply || err "Apache stage2 apply had errors"
 fi
 
