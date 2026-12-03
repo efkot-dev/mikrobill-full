@@ -419,9 +419,206 @@ REVOKE FILE ON *.* FROM '${u}'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
 }
-# ... (build_extra_php, ensure_page, wp_create_pages, wp_create_menu,
-#      wp_disable_autoupdates, wp_install_plugins, wp_write_htaccess, wp_perms,
-#      wp_set_urls, wp_first_install, wp_upgrade - без изменений из текущей версии) ...
+# WP install/upgrade functions - restored from 05-web.sh @ e2463e4 (block 09)
+build_extra_php() {
+    local k
+    printf "define('FS_METHOD','direct');\n"
+    printf "define('DISALLOW_FILE_EDIT',true);\n"
+    printf "define('WP_AUTO_UPDATE_CORE',false);\n"
+    printf "define('AUTOMATIC_UPDATER_DISABLED',true);\n"
+    printf "define('WP_DEBUG',false);\n"
+    printf "define('WP_MEMORY_LIMIT','256M');\n"
+    printf "define('WP_MAX_MEMORY_LIMIT','512M');\n"
+    for k in AUTH_KEY SECURE_AUTH_KEY LOGGED_IN_KEY NONCE_KEY AUTH_SALT SECURE_AUTH_SALT LOGGED_IN_SALT NONCE_SALT; do
+        printf "define('%s','%s');\n" "$k" "$(openssl rand -base64 48)"
+    done
+}
+
+ensure_page() {
+    local slug="$1" title="$2" content="$3" id
+    id=$(WPCLI post list --post_type=page --name="$slug" --field=ID 2>/dev/null | head -1)
+    if [ -z "$id" ]; then
+        id=$(WPCLI post create --post_type=page --post_status=publish \
+             --post_title="$title" --post_name="$slug" --post_content="$content" --porcelain)
+    fi
+    printf '%s' "$id"
+}
+
+wp_create_pages() {
+    local home_id
+    home_id=$(ensure_page home "Главная" "<!-- wp:paragraph --><p>Добро пожаловать на сайт оператора связи. Отредактируйте эту страницу в админке.</p><!-- /wp:paragraph -->")
+    ensure_page tariffs "Тарифы" "<!-- wp:paragraph --><p>Здесь разместите описание тарифов.</p><!-- /wp:paragraph -->" >/dev/null
+    ensure_page contacts "Контакты" "<!-- wp:paragraph --><p>Телефон, e-mail, адрес и форму обратной связи добавьте здесь.</p><!-- /wp:paragraph -->" >/dev/null
+    ensure_page privacy "Политика обработки персональных данных" "<!-- wp:paragraph --><p>Разместите текст политики обработки персональных данных.</p><!-- /wp:paragraph -->" >/dev/null
+    if [ -n "$home_id" ]; then
+        WPCLI option update show_on_front page >/dev/null
+        WPCLI option update page_on_front "$home_id" >/dev/null
+    fi
+}
+
+# Меню со ссылкой на ЛК. Идемпотентно.
+wp_create_menu() {
+    local mid lk_url
+    [ -n "${LK_DOMAIN:-}" ] || return 0
+    WPCLI core is-installed >/dev/null 2>&1 || return 0          # FIX: guard
+    lk_url="https://${LK_DOMAIN}"
+
+    mid=$(WPCLI term list nav_menu --name=Main --field=term_id 2>/dev/null | head -1)   # FIX: было menu list --name (несуществующий параметр)
+    if [ -z "$mid" ]; then
+        mid=$(WPCLI menu create Main --porcelain 2>/dev/null)
+        if [ -z "$mid" ]; then
+            err "cannot create menu 'Main'"
+            return 1
+        fi
+    fi
+
+    if ! WPCLI menu item list "$mid" --field=url 2>/dev/null | grep -qxF "$lk_url"; then
+        WPCLI menu item add-custom "$mid" "Личный кабинет" "$lk_url" >/dev/null 2>&1 || {
+            err "cannot add LK menu item"; return 1; }
+    fi
+
+    WPCLI menu location assign "$mid" primary >/dev/null 2>&1 \
+        || log "theme has no 'primary' menu location - menu left unassigned"
+    return 0
+}
+
+wp_disable_autoupdates() {
+    local p
+    for p in $(WPCLI plugin list --field=name 2>/dev/null); do
+        WPCLI plugin auto-updates disable "$p" >/dev/null 2>&1 || true
+    done
+    for p in $(WPCLI theme list --field=name 2>/dev/null); do
+        WPCLI theme auto-updates disable "$p" >/dev/null 2>&1 || true
+    done
+}
+
+wp_install_plugins() {
+    local p
+    if [ ! -f "$WP_INSTALLERS/kadence.zip" ]; then
+        err "theme archive not found: $WP_INSTALLERS/kadence.zip"
+        return 1
+    fi
+    WPCLI theme install "$WP_INSTALLERS/kadence.zip" --activate --force || {
+        err "theme install failed: kadence"; return 1; }
+
+    for p in kadence-blocks fluentform fluent-smtp limit-login-attempts-reloaded updraftplus; do
+        if [ ! -f "$WP_INSTALLERS/$p.zip" ]; then
+            err "plugin archive not found: $WP_INSTALLERS/$p.zip"
+            return 1
+        fi
+        WPCLI plugin install "$WP_INSTALLERS/$p.zip" --activate --force || {
+            err "plugin install failed: $p"; return 1; }
+    done
+
+    mkdir -p "$WP_DIR/wp-content/mu-plugins"
+    if [ ! -f "$WP_INSTALLERS/mu-plugins/mikrobill-guard.php" ]; then
+        err "mu-plugin not found: $WP_INSTALLERS/mu-plugins/mikrobill-guard.php"
+        return 1
+    fi
+    cp -f "$WP_INSTALLERS/mu-plugins/mikrobill-guard.php" \
+          "$WP_DIR/wp-content/mu-plugins/mikrobill-guard.php" || {
+        err "cannot install mu-plugin"; return 1; }
+    return 0
+}
+
+wp_write_htaccess() {
+    cat > "$WP_DIR/.htaccess" <<'EOF'
+# BEGIN WordPress
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteBase /
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+</IfModule>
+# END WordPress
+EOF
+    chown www-data:www-data "$WP_DIR/.htaccess" 2>/dev/null || true
+    chmod 644 "$WP_DIR/.htaccess"
+}
+
+wp_perms() {
+    chown -R www-data:www-data "$WP_DIR" 2>/dev/null || true
+    find "$WP_DIR" -type d -exec chmod 755 {} + 2>/dev/null || true
+    find "$WP_DIR" -type f -exec chmod 644 {} + 2>/dev/null || true
+    [ -f "$WP_DIR/wp-config.php" ] && chmod 640 "$WP_DIR/wp-config.php"
+    return 0
+}
+
+# Адрес меняет только entrypoint: guard запрещает siteurl/home из админки.
+wp_set_urls() {
+    local base="$1" cur
+    [ -f "$WP_DIR/wp-config.php" ] || return 0
+    cur=$(WPCLI option get siteurl 2>/dev/null)
+    [ -n "$cur" ] || return 0
+    [ "$cur" = "$base" ] && return 0
+
+    case "$cur" in
+        https://*)
+            if [ "$WP_CERT" != 1 ]; then
+                err "siteurl is https but certificate is missing - keeping $cur"
+                return 0
+            fi
+            ;;
+    esac
+
+    WPCLI option update siteurl "$base" >/dev/null 2>&1 || true
+    WPCLI option update home "$base" >/dev/null 2>&1 || true
+    log "WP URLs -> $base"
+    return 0
+}
+
+wp_first_install() {
+    local prefix extra
+    log "first run: installing WordPress offline (base=$WP_BASE_URL)"
+
+    rm -rf /tmp/wp-core; mkdir -p /tmp/wp-core
+    unzip -qo "$WP_INSTALLERS/wordpress-ru_RU.zip" -d /tmp/wp-core || { err "core unzip failed"; return 1; }
+    cp -a /tmp/wp-core/wordpress/. "$WP_DIR/" || { err "cannot copy core to $WP_DIR"; return 1; }
+    rm -rf /tmp/wp-core
+
+    prefix="mbwp_$(openssl rand -hex 3)_"
+    extra=$(build_extra_php)
+
+    WPCLI config create \
+        --dbname="$WP_DB_NAME" --dbuser="$WP_DB_USER" --dbpass="$WP_DB_PASS" \
+        --dbhost=localhost --dbcharset=utf8mb4 --dbcollate=utf8mb4_unicode_ci \
+        --dbprefix="$prefix" --skip-salts --extra-php="$extra" --force || {
+        err "config create failed"; return 1; }
+
+    WPCLI core install \
+        --url="$WP_BASE_URL" --title="$WP_TITLE" \
+        --admin_user="$WP_ADMIN_USER" --admin_password="$WP_ADMIN_PASS" \
+        --admin_email="$WP_ADMIN_EMAIL" --skip-email || {
+        err "core install failed"; return 1; }
+
+    WPCLI language core activate ru_RU >/dev/null 2>&1 || true
+    wp_install_plugins || return 1
+    wp_create_pages
+    WPCLI rewrite structure '/%postname%/' >/dev/null
+    wp_write_htaccess
+    wp_disable_autoupdates
+    wp_perms
+
+    log "WordPress installed. Admin: $WP_ADMIN_USER, e-mail: $WP_ADMIN_EMAIL"
+    log "passwords: $SECRET_DIR/wp_admin_password, $SECRET_DIR/wp_db_password"
+    return 0
+}
+
+wp_upgrade() {
+    log "WP-bundle changed: applying offline upgrade"
+    WPCLI core update "$WP_INSTALLERS/wordpress-ru_RU.zip" --force || { err "core update failed"; return 1; }
+    WPCLI core update-db || { err "core update-db failed"; return 1; }
+    wp_install_plugins || return 1
+    WPCLI rewrite flush >/dev/null
+    wp_write_htaccess
+    wp_disable_autoupdates
+    wp_perms
+    log "WordPress upgraded offline"
+    return 0
+}
 
 if [ "$WP_CERT" = 1 ] && [ -n "$WP_DOMAIN" ]; then
     WP_BASE_URL="https://${WP_DOMAIN}"
