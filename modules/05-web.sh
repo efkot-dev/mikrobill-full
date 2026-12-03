@@ -16,7 +16,7 @@
 # Блоки:
 # 01. Килл-свитч, пути, функции.
 # 02. Сеть / REQ_IP.
-# 03. Источник доменов + режим + выбор LK/WP/apex.
+# 03. Env-материализация domains.conf + режим + выбор.
 # 04. Apache: конфиг стадия 1 + старт (всегда).
 # 05. ACME issue + install-cert + cron-guard (только file-mode).
 # 06. Apache: стадия 2 (graceful), если серт появился в этом старте.
@@ -109,12 +109,53 @@ if [ -n "$WP_ADMIN_NETWORKS" ]; then REQ_IP="$REQ_IP $(printf '%s' "$WP_ADMIN_NE
 REQ_IP=$(printf '%s' "$REQ_IP" | sed 's/^ *//;s/ *$//')
 
 # ------------------------------------------------------------------------------
-# 03. Источник доменов + режим + выбор.
+# 03. Источник доменов + режим + выбор LK/WP/apex.
+#
+# 03a. Материализация domains.conf из env (env-first):
+#      MB_DOMAIN + MB_LK_PREFIX (дефолт lk) -> файл с маркером автогенерации.
+#      Ручной файл (без маркера) всегда приоритетнее env.
+#      ENABLE_WP=0 вышел в блоке 01: домен без WP уходит установщику (06), не сюда.
 # ------------------------------------------------------------------------------
+MB_DOMAIN="${MB_DOMAIN:-}"
+MB_LK_PREFIX="${MB_LK_PREFIX:-lk}"
+
+mb_valid_domain() { printf '%s' "$1" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'; }
+mb_valid_label()  { printf '%s' "$1" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'; }
+
+if [ -n "$MB_DOMAIN" ]; then
+    MB_DOMAIN=$(printf '%s' "$MB_DOMAIN" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')
+    MB_LK_PREFIX=$(printf '%s' "$MB_LK_PREFIX" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')
+    [ -n "$MB_LK_PREFIX" ] || MB_LK_PREFIX=lk
+    if ! mb_valid_domain "$MB_DOMAIN"; then
+        err "MB_DOMAIN invalid: '${MB_DOMAIN}' - domains.conf not generated"
+    elif ! mb_valid_label "$MB_LK_PREFIX" || [ "$MB_LK_PREFIX" = www ]; then
+        err "MB_LK_PREFIX invalid or reserved: '${MB_LK_PREFIX}' - domains.conf not generated"
+    else
+        _fp="# generated: domain=${MB_DOMAIN} prefix=${MB_LK_PREFIX}"
+        _first=""
+        [ -s "$DOMAINS_FILE" ] && _first=$(head -1 "$DOMAINS_FILE" | sed 's/^\xEF\xBB\xBF//' | tr -d '\r')
+        _write=0
+        if [ ! -s "$DOMAINS_FILE" ]; then
+            _write=1
+        elif printf '%s' "$_first" | grep -q '^# generated: '; then
+            [ "$_first" = "$_fp" ] || _write=1
+        else
+            log "manual domains.conf found - env ignored (manual file wins)"
+        fi
+        if [ "$_write" = 1 ]; then
+            printf '%s\n%s.%s\nwww.%s\n%s\n' \
+                "$_fp" "$MB_LK_PREFIX" "$MB_DOMAIN" "$MB_DOMAIN" "$MB_DOMAIN" > "$DOMAINS_FILE"
+            log "domains.conf generated from env: ${MB_LK_PREFIX}.${MB_DOMAIN} www.${MB_DOMAIN} ${MB_DOMAIN}"
+        fi
+    fi
+fi
+
 MODE=none; LIST=""; LK_DOMAIN=""; WP_DOMAIN=""; APEX=""; WP_CERT=0
 if [ -s "$DOMAINS_FILE" ]; then
     MODE=file
-    LIST=$(tr -d '\r' < "$DOMAINS_FILE" | tr ' ' '\n' | grep -v '^$')
+    # BOM/CRLF/case/дедуп/комментарии: WinBox-правки и маркер не должны ломать ACME.
+    LIST=$(sed '1s/^\xEF\xBB\xBF//' "$DOMAINS_FILE" | tr -d '\r' | tr 'A-Z' 'a-z' \
+           | tr ' \t' '\n\n' | grep -v '^#' | grep -v '^$' | awk '!seen[$0]++')
 elif wp_resolve_cert && [ -n "$(wp_list_san)" ]; then
     MODE=legacy
     LIST=$(wp_list_san)
