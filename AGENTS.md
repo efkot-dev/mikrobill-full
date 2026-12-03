@@ -12,13 +12,6 @@ Priority: **code > AGENTS.md > README.md**. README describes the idea and may la
 
 Read these before changes (raw, branch `main`):
 
-| File | Link |
-|---|---|
-| `Dockerfile` | https://raw.githubusercontent.com/efkot-dev/mikrobill-full/refs/heads/main/Dockerfile |
-| `entrypoint.sh` | https://raw.githubusercontent.com/efkot-dev/mikrobill-full/refs/heads/main/entrypoint.sh |
-| `modules/05-web.sh` | https://raw.githubusercontent.com/efkot-dev/mikrobill-full/refs/heads/main/modules/05-web.sh |
-| module you're editing | `.../main/modules/<NN>-*.sh` |
-
 File map: `https://api.github.com/repos/efkot-dev/mikrobill-full/git/trees/main?recursive=1`
 No network → ask user to paste content, **do not guess**.
 
