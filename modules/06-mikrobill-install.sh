@@ -44,37 +44,18 @@ fi
 if [ "$NEED_INSTALL" = "1" ]; then
     echo "Install/repair required. Selected MikroBILL version: $MB_VERSION"
 
-    if [ "$MB_VERSION" = "beta" ]; then
-        echo "Preparing beta installer..."
+    wait_for_network "https://mikro-bill.com" || { echo "FATAL: Cannot reach mikro-bill.com"; exit 1; }
 
-        if [ -f /opt/mikrobill-beta.zip ]; then
-            echo "Unpacking beta installer from image..."
-            rm -rf "$INSTALL_DIR"
-            mkdir -p "$INSTALL_DIR"
-            unzip -o /opt/mikrobill-beta.zip -d "$INSTALL_DIR" || echo "ERROR: cannot unpack beta archive"
-        else
-            echo "Beta archive not found in image - downloading fresh copy..."
-            mkdir -p "$INSTALL_DIR"
+    echo "Downloading MikroBILL ($MB_VERSION) from network..."
+    mkdir -p "$INSTALL_DIR"
+    rm -rf "$INSTALL_DIR"/*
 
-            if wget --no-check-certificate -O /tmp/MikroBILL.zip https://mikro-bill.com/downloads/beta; then
-                unzip -o /tmp/MikroBILL.zip -d "$INSTALL_DIR" && rm -f /tmp/MikroBILL.zip
-            else
-                echo "ERROR: cannot download MikroBILL beta installer"
-            fi
-        fi
+    if wget --no-check-certificate -O /tmp/mikrobill.zip "https://mikro-bill.com/downloads/$MB_VERSION"; then
+        unzip -o /tmp/mikrobill.zip -d "$INSTALL_DIR"
+        rm -f /tmp/mikrobill.zip
     else
-        echo "Preparing stable installer..."
-
-        if [ ! -f "$INSTALL_DIR/MikroBILL.dll" ]; then
-            echo "Installer not found in image - downloading fresh copy..."
-            mkdir -p "$INSTALL_DIR"
-
-            if wget --no-check-certificate -O /tmp/MikroBILL.zip https://mikro-bill.com/downloads/stable; then
-                unzip -o /tmp/MikroBILL.zip -d "$INSTALL_DIR" && rm -f /tmp/MikroBILL.zip
-            else
-                echo "ERROR: cannot download MikroBILL installer"
-            fi
-        fi
+        echo "FATAL: Cannot download MikroBILL installer"
+        exit 1
     fi
 else
     echo "MikroBILL already installed (channel: $INSTALLED_CHANNEL)"
