@@ -1,3 +1,26 @@
+# syntax=docker/dockerfile:1
+
+FROM ubuntu:24.04 AS bundles
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    unzip jq ca-certificates \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+            /var/cache/apt/archives \
+            /var/cache/apt/archives/partial
+
+COPY stable.zip wp-bundle.zip /tmp/
+
+RUN set -eux; \
+    mkdir -p /opt/mikrobill-installer /opt/wp-installers; \
+    unzip -o /tmp/stable.zip -d /opt/mikrobill-installer; \
+    rm -rf /opt/mikrobill-installer/__MACOSX; \
+    find /opt/mikrobill-installer -type f -name '*.exe' -delete; \
+    unzip -o /tmp/wp-bundle.zip -d /opt/wp-installers; \
+    jq -r '.bundle_hash' /opt/wp-installers/manifest.json > /opt/wp-installers/BUNDLE_HASH; \
+    rm -f /tmp/stable.zip /tmp/wp-bundle.zip
+
+
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -5,13 +28,19 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/usr/share/dotnet:$PATH \
     LANG=C.UTF-8
 
-# 1. Базовые утилиты + репозиторий PHP (Sury = официальный зеркalo ondrej/php)
+# 1. Базовые утилиты + репозиторий PHP (Sury = официальное зеркало ondrej/php)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl wget unzip jq openssl \
     && install -d /etc/apt/keyrings \
     && curl -fsSL https://packages.sury.org/php/apt.gpg -o /etc/apt/keyrings/sury-php.gpg \
     && echo "deb [signed-by=/etc/apt/keyrings/sury-php.gpg] https://packages.sury.org/php/ noble main" > /etc/apt/sources.list.d/sury-php.list \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+            /var/cache/apt/archives \
+            /var/cache/apt/archives/partial \
+            /usr/share/doc \
+            /usr/share/man \
+            /usr/share/locale/*
 
 # 2. MariaDB, Apache, PHP 8.4 + модули по официальным требованиям MikroBILL
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -21,7 +50,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     php8.4-mysql php8.4-curl php8.4-mbstring php8.4-xml php8.4-gmp php8.4-common \
     php8.4-gd php8.4-zip php8.4-intl \
     cron \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
+            /var/cache/apt/archives \
+            /var/cache/apt/archives/partial \
+            /usr/share/doc \
+            /usr/share/man \
+            /usr/share/locale/* \
     && php -m | grep -qi '^exif$'
 
 # Настройка PHP и Apache.
@@ -56,21 +91,12 @@ RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh &&
     rm /tmp/dotnet-install.sh
 
 # Дистрибутив MikroBILL внутри образа
-# stable распакован сразу, beta лежит zip'ом и распакуется на первом старте
-COPY stable.zip /tmp/stable.zip
+# stable распакован из builder-stage, beta лежит zip'ом и распакуется на первом старте
+COPY --from=bundles /opt/mikrobill-installer /opt/mikrobill-installer
+COPY --from=bundles /opt/wp-installers /opt/wp-installers
+
+# beta.zip остаётся в образе (оффлайн-repair beta-канала согласно AGENTS.md §5)
 COPY beta.zip /opt/mikrobill-beta.zip
-
-RUN mkdir -p /opt/mikrobill-installer && \
-    unzip -o /tmp/stable.zip -d /opt/mikrobill-installer && \
-    rm -f /tmp/stable.zip
-
-# WP-bundle: компоненты WordPress для оффлайн-установки/обновления (ENABLE_WP=1).
-# Собирается workflow wp-bundle.yml, скачивается auto-release из GitHub Release.
-COPY wp-bundle.zip /tmp/wp-bundle.zip
-RUN mkdir -p /opt/wp-installers && \
-    unzip -o /tmp/wp-bundle.zip -d /opt/wp-installers && \
-    rm -f /tmp/wp-bundle.zip && \
-    jq -r '.bundle_hash' /opt/wp-installers/manifest.json > /opt/wp-installers/BUNDLE_HASH
 
 # WP-CLI для оффлайн-установки/обновления WordPress (пин версии)
 RUN curl -fsSL -o /usr/local/bin/wp \
@@ -82,9 +108,6 @@ COPY modules/ /opt/mikrobill-modules/
 
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-
-#COPY wp-setup.sh /opt/wp-setup.sh
-#RUN chmod +x /opt/wp-setup.sh
 
 EXPOSE 80 443 7402 3306
 
