@@ -74,8 +74,8 @@ MODULES=(
     "02-bind-mounts.sh"
     "03-secrets.sh"
     "04-mariadb.sh"
-    "05-web.sh"
     "06-mikrobill-install.sh"
+    "05-web.sh"
     "07-mikrobill-supervisor.sh"
 )
 
