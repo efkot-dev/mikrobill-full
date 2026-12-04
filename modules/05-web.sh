@@ -387,7 +387,7 @@ REVOKE FILE ON *.* FROM '${u}'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
 }
-# WP install/upgrade functions - restored from 05-web.sh @ e2463e4 (block 09)
+
 build_extra_php() {
     local k
     printf "define('FS_METHOD','direct');\n"
@@ -424,14 +424,13 @@ wp_create_pages() {
     fi
 }
 
-# Меню со ссылкой на ЛК. Идемпотентно.
 wp_create_menu() {
     local mid lk_url
     [ -n "${LK_DOMAIN:-}" ] || return 0
-    WPCLI core is-installed >/dev/null 2>&1 || return 0          # FIX: guard
+    WPCLI core is-installed >/dev/null 2>&1 || return 0
     lk_url="https://${LK_DOMAIN}"
 
-    mid=$(WPCLI term list nav_menu --name=Main --field=term_id 2>/dev/null | head -1)   # FIX: было menu list --name (несуществующий параметр)
+    mid=$(WPCLI term list nav_menu --name=Main --field=term_id 2>/dev/null | head -1)
     if [ -z "$mid" ]; then
         mid=$(WPCLI menu create Main --porcelain 2>/dev/null)
         if [ -z "$mid" ]; then
@@ -460,32 +459,23 @@ wp_disable_autoupdates() {
     done
 }
 
-wp_install_plugins() {
-    local p
-    if [ ! -f "$WP_INSTALLERS/kadence.zip" ]; then
-        err "theme archive not found: $WP_INSTALLERS/kadence.zip"
-        return 1
-    fi
-    WPCLI theme install "$WP_INSTALLERS/kadence.zip" --activate --force || {
-        err "theme install failed: kadence"; return 1; }
+wp_install_from_network() {
+    wait_for_network "https://api.wordpress.org" || return 1
 
-    for p in kadence-blocks fluentform fluent-smtp limit-login-attempts-reloaded updraftplus; do
-        if [ ! -f "$WP_INSTALLERS/$p.zip" ]; then
-            err "plugin archive not found: $WP_INSTALLERS/$p.zip"
-            return 1
-        fi
-        WPCLI plugin install "$WP_INSTALLERS/$p.zip" --activate --force || {
-            err "plugin install failed: $p"; return 1; }
-    done
+    log "Downloading latest WordPress components from network..."
 
-    mkdir -p "$WP_DIR/wp-content/mu-plugins"
-    if [ ! -f "$WP_INSTALLERS/mu-plugins/mikrobill-guard.php" ]; then
-        err "mu-plugin not found: $WP_INSTALLERS/mu-plugins/mikrobill-guard.php"
-        return 1
-    fi
-    cp -f "$WP_INSTALLERS/mu-plugins/mikrobill-guard.php" \
-          "$WP_DIR/wp-content/mu-plugins/mikrobill-guard.php" || {
-        err "cannot install mu-plugin"; return 1; }
+    CORE_JSON=$(curl -fsSL 'https://api.wordpress.org/core/version-check/1.7/?locale=ru_RU')
+    CORE_URL=$(jq -r '[.offers[] | select(.locale=="ru_RU")][0].download // empty' <<<"$CORE_JSON")
+    [ -n "$CORE_URL" ] || { err "Cannot get WordPress download URL"; return 1; }
+
+    curl -fSL "$CORE_URL" -o /tmp/wordpress.zip || { err "Cannot download WordPress"; return 1; }
+    curl -fSL "https://downloads.wordpress.org/theme/kadence.zip" -o /tmp/kadence.zip || { err "Cannot download kadence"; return 1; }
+    curl -fSL "https://downloads.wordpress.org/plugin/kadence-blocks.zip" -o /tmp/kadence-blocks.zip || { err "Cannot download kadence-blocks"; return 1; }
+    curl -fSL "https://downloads.wordpress.org/plugin/fluentform.zip" -o /tmp/fluentform.zip || { err "Cannot download fluentform"; return 1; }
+    curl -fSL "https://downloads.wordpress.org/plugin/fluent-smtp.zip" -o /tmp/fluent-smtp.zip || { err "Cannot download fluent-smtp"; return 1; }
+    curl -fSL "https://downloads.wordpress.org/plugin/limit-login-attempts-reloaded.zip" -o /tmp/limit-login-attempts-reloaded.zip || { err "Cannot download limit-login-attempts-reloaded"; return 1; }
+    curl -fSL "https://downloads.wordpress.org/plugin/updraftplus.zip" -o /tmp/updraftplus.zip || { err "Cannot download updraftplus"; return 1; }
+
     return 0
 }
 
@@ -515,7 +505,6 @@ wp_perms() {
     return 0
 }
 
-# Адрес меняет только entrypoint: guard запрещает siteurl/home из админки.
 wp_set_urls() {
     local base="$1" cur
     [ -f "$WP_DIR/wp-config.php" ] || return 0
@@ -540,10 +529,13 @@ wp_set_urls() {
 
 wp_first_install() {
     local prefix extra
-    log "first run: installing WordPress offline (base=$WP_BASE_URL)"
+
+    wp_install_from_network || { err "Cannot download WordPress components"; return 1; }
+
+    log "first run: installing WordPress (base=$WP_BASE_URL)"
 
     rm -rf /tmp/wp-core; mkdir -p /tmp/wp-core
-    unzip -qo "$WP_INSTALLERS/wordpress-ru_RU.zip" -d /tmp/wp-core || { err "core unzip failed"; return 1; }
+    unzip -qo /tmp/wordpress.zip -d /tmp/wp-core || { err "core unzip failed"; return 1; }
     cp -a /tmp/wp-core/wordpress/. "$WP_DIR/" || { err "cannot copy core to $WP_DIR"; return 1; }
     rm -rf /tmp/wp-core
 
@@ -563,7 +555,14 @@ wp_first_install() {
         err "core install failed"; return 1; }
 
     WPCLI language core activate ru_RU >/dev/null 2>&1 || true
-    wp_install_plugins || return 1
+
+    WPCLI theme install /tmp/kadence.zip --activate --force || { err "theme install failed"; return 1; }
+    for p in kadence-blocks fluentform fluent-smtp limit-login-attempts-reloaded updraftplus; do
+        WPCLI plugin install "/tmp/$p.zip" --activate --force || { err "plugin install failed: $p"; return 1; }
+    done
+
+    rm -f /tmp/*.zip
+
     wp_create_pages
     WPCLI rewrite structure '/%postname%/' >/dev/null
     wp_write_htaccess
@@ -575,23 +574,10 @@ wp_first_install() {
     return 0
 }
 
-wp_upgrade() {
-    log "WP-bundle changed: applying offline upgrade"
-    WPCLI core update "$WP_INSTALLERS/wordpress-ru_RU.zip" --force || { err "core update failed"; return 1; }
-    WPCLI core update-db || { err "core update-db failed"; return 1; }
-    wp_install_plugins || return 1
-    WPCLI rewrite flush >/dev/null
-    wp_write_htaccess
-    wp_disable_autoupdates
-    wp_perms
-    log "WordPress upgraded offline"
-    return 0
-}
-
 if [ "$WP_CERT" = 1 ] && [ -n "$WP_DOMAIN" ]; then
     WP_BASE_URL="https://${WP_DOMAIN}"
     WP_ADMIN_EMAIL="${WP_ADMIN_EMAIL:-admin@${WP_DOMAIN#www.}}"
-    if wp_check_required_binaries && wp_check_installer_bundle; then
+    if wp_check_required_binaries; then
         if [ -n "${WP_DB_PASS:-}" ]; then printf '%s' "$WP_DB_PASS" > "$SECRET_DIR/wp_db_password"; fi
         [ -s "$SECRET_DIR/wp_db_password" ] || openssl rand -hex 16 > "$SECRET_DIR/wp_db_password"
         WP_DB_PASS=$(cat "$SECRET_DIR/wp_db_password"); chmod 600 "$SECRET_DIR/wp_db_password"
@@ -599,16 +585,10 @@ if [ "$WP_CERT" = 1 ] && [ -n "$WP_DOMAIN" ]; then
         [ -s "$SECRET_DIR/wp_admin_password" ] || openssl rand -hex 12 > "$SECRET_DIR/wp_admin_password"
         WP_ADMIN_PASS=$(cat "$SECRET_DIR/wp_admin_password"); chmod 600 "$SECRET_DIR/wp_admin_password"
         if wp_ensure_database; then
-            BUNDLE_HASH=$(wp_bundle_hash)
             if [ -f "$WP_DIR/wp-config.php" ] && WPCLI core is-installed >/dev/null 2>&1; then
-                INSTALLED_HASH=$(cat "$WP_DATA/.wp_bundle_hash" 2>/dev/null || echo unknown)
-                if [ "$BUNDLE_HASH" != unknown ] && [ "$INSTALLED_HASH" != "$BUNDLE_HASH" ]; then
-                    wp_upgrade && printf '%s' "$BUNDLE_HASH" > "$WP_DATA/.wp_bundle_hash"
-                else
-                    wp_perms || true
-                fi
+                wp_perms || true
             else
-                wp_first_install && printf '%s' "$BUNDLE_HASH" > "$WP_DATA/.wp_bundle_hash"
+                wp_first_install
             fi
             wp_create_menu || err "LK menu link was not created"
             wp_set_urls "$WP_BASE_URL" || true
