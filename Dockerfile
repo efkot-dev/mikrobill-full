@@ -14,8 +14,6 @@ COPY stable.zip wp-bundle.zip /tmp/
 RUN set -eux; \
     mkdir -p /opt/mikrobill-installer /opt/wp-installers; \
     unzip -o /tmp/stable.zip -d /opt/mikrobill-installer; \
-    rm -rf /opt/mikrobill-installer/__MACOSX; \
-    find /opt/mikrobill-installer -type f -name '*.exe' -delete; \
     unzip -o /tmp/wp-bundle.zip -d /opt/wp-installers; \
     jq -r '.bundle_hash' /opt/wp-installers/manifest.json > /opt/wp-installers/BUNDLE_HASH; \
     rm -f /tmp/stable.zip /tmp/wp-bundle.zip
