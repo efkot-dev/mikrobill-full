@@ -1,24 +1,3 @@
-# syntax=docker/dockerfile:1
-
-FROM ubuntu:24.04 AS bundles
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    unzip jq ca-certificates \
-    && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* \
-            /var/cache/apt/archives \
-            /var/cache/apt/archives/partial
-
-COPY stable.zip wp-bundle.zip /tmp/
-
-RUN set -eux; \
-    mkdir -p /opt/mikrobill-installer /opt/wp-installers; \
-    unzip -o /tmp/stable.zip -d /opt/mikrobill-installer; \
-    unzip -o /tmp/wp-bundle.zip -d /opt/wp-installers; \
-    jq -r '.bundle_hash' /opt/wp-installers/manifest.json > /opt/wp-installers/BUNDLE_HASH; \
-    rm -f /tmp/stable.zip /tmp/wp-bundle.zip
-
-
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -88,15 +67,7 @@ RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh &&
     ln -s /usr/share/dotnet/dotnet /usr/local/bin/dotnet && \
     rm /tmp/dotnet-install.sh
 
-# Дистрибутив MikroBILL внутри образа
-# stable распакован из builder-stage, beta лежит zip'ом и распакуется на первом старте
-COPY --from=bundles /opt/mikrobill-installer /opt/mikrobill-installer
-COPY --from=bundles /opt/wp-installers /opt/wp-installers
-
-# beta.zip остаётся в образе (оффлайн-repair beta-канала согласно AGENTS.md §5)
-COPY beta.zip /opt/mikrobill-beta.zip
-
-# WP-CLI для оффлайн-установки/обновления WordPress (пин версии)
+# WP-CLI для установки/обновления WordPress
 RUN curl -fsSL -o /usr/local/bin/wp \
       https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar && \
     echo "ce34ddd838f7351d6759068d09793f26755463b4a4610a5a5c0a97b68220d85c  /usr/local/bin/wp" | sha256sum -c - && \
