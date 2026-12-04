@@ -291,7 +291,7 @@ ru:{
  dnsFail:'DoH недоступен (offline/блокировка). Используйте check.rsc на роутере.',
  dnsNoResolve:'не резолвится',
  dnsMismatch:'резолвится в {ip}, ожидался белый IP {want}',
- noteWp:'Домены только из env: генератор всегда пишет ENABLE_WP, MB_DOMAIN, MB_LK_PREFIX и WEB_URL; файл domains.conf не используется. Без галки WP сертификат делает биллинг (GUI: HTTPS=ACME), домен уходит установщику. Галка WP = сайт: обвязка выпускает мультидоменный серт (ЛК=префикс.домен, сайт=www+апекс); в GUI биллинга переключите HTTPS на «внешнем хостинге». Все имена должны заранее резолвиться в белый IP — кнопка «Проверить DNS», без неё код установки не выдаётся. Смена домена на живой установке = правка env контейнера + рестарт (ЛК переедет на префикс, ссылки относительные).',
+ noteWp:'Домены только из env: генератор всегда пишет ENABLE_WP, MB_DOMAIN, MB_LK_PREFIX и WEB_URL; Без галки WP сертификат делает биллинг (GUI: HTTPS=ACME), домен уходит установщику. Галка WP = сайт: обвязка выпускает мультидоменный серт (ЛК=префикс.домен, «сайт=apex, www→редирект».); в GUI биллинга переключите HTTPS на «внешнем хостинге». Все имена должны заранее резолвиться в белый IP — кнопка «Проверить DNS», без неё код установки не выдаётся. Смена домена на живой установке = правка env контейнера + рестарт (ЛК переедет на префикс, ссылки относительные).',
  dnsGatePh:'# Код установки заблокирован: домен не прошёл DNS-проверку.\n# Нажмите «Проверить DNS» выше. Все имена (ЛК, www, apex) должны резолвиться в белый IP.',
  dnsGate:'Сначала пройдите DNS-проверку (кнопка «Проверить DNS»).',
 },
@@ -339,7 +339,7 @@ en:{
  dnsFail:'DoH unavailable (offline/blocked). Use check.rsc on the router.',
  dnsNoResolve:'does not resolve',
  dnsMismatch:'resolves to {ip}, expected white IP {want}',
- noteWp:'Domains are env-only: the generator always writes ENABLE_WP, MB_DOMAIN, MB_LK_PREFIX and WEB_URL; no domains.conf file. Without WP the billing core issues the cert (GUI: HTTPS=ACME), domain goes to the installer. With WP the wrapper issues a multi-domain cert (LK=prefix.domain, site=www+apex); set billing GUI HTTPS to "external hosting". All names must resolve to the white IP beforehand — use "Check DNS"; install code is withheld until it passes. Changing the domain on a live install = edit container env + restart (LK moves to the prefix, links are relative).',
+ noteWp:'Domains are env-only: the generator always writes ENABLE_WP, MB_DOMAIN, MB_LK_PREFIX and WEB_URL; no domains.conf file. Without WP the billing core issues the cert (GUI: HTTPS=ACME), domain goes to the installer. With WP the wrapper issues a multi-domain cert (LK=prefix.domain, «site=apex, www→redirect»); set billing GUI HTTPS to "external hosting". All names must resolve to the white IP beforehand — use "Check DNS"; install code is withheld until it passes. Changing the domain on a live install = edit container env + restart (LK moves to the prefix, links are relative).',
  dnsGatePh:'# Install code blocked: domain failed the DNS check.\n# Click "Check DNS" above. All names (LK, www, apex) must resolve to the white IP.',
  dnsGate:'Pass the DNS check first ("Check DNS" button).',
 }};
@@ -422,7 +422,7 @@ function updateUi(){
   var hint=document.getElementById('wpHint');
   if(document.getElementById('wpen').checked && d && lk && isDomain(d) && isLkPrefix(lk)){
     hint.style.display='';
-    hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+lk+'.'+d+' | '+(cur==='ru'?'сайт: ':'site: ')+'www.'+d+' + '+d;
+    hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+lk+'.'+d+' | '+(cur==='ru'?'сайт: ':'site: ')+d+(cur==='ru'?' (www → редирект)':' (www → redirect)');
   } else if(d && isDomain(d)){
     hint.style.display='';
     hint.textContent=(cur==='ru'?'ЛК: ':'LK: ')+d+' (ACME '+(cur==='ru'?'биллинга':'billing')+')';
@@ -446,7 +446,7 @@ function buildSetup(c){
   L.push('# Version: '+c.mver+' (MB_VERSION)');
   if(c.wpen){
     var wd0=c.wpdomain.toLowerCase().replace(/^www\./,'');
-  L.push('# WP env-mode: container owns ACME/https/cron (LK=prefix.domain, site=www+apex).');
+  L.push('# WP env-mode: container owns ACME/https/cron (LK=prefix.domain, site=apex, www redirect).');
   }
   L.push('# ============================================================');
   L.push('');
