@@ -120,3 +120,19 @@ if [ -z "${CONTAINER_IP:-}" ] || [ -z "${CONTAINER_MASK:-}" ]; then
 
     echo "Network: iface=${MB_IFACE:-unknown} ip=${CONTAINER_IP:-unknown}/${CONTAINER_MASK:-unknown}"
 fi
+
+# ------------------------------------------------------------------------------
+# 06. Проверка сети с ретраями.
+# ------------------------------------------------------------------------------
+wait_for_network() {
+    local url="${1:-https://mikro-bill.com}" timeout=10 retries=6 delay=5
+    for ((i=1; i<=retries; i++)); do
+        if curl -fsSL --max-time "$timeout" "$url" >/dev/null 2>&1; then
+            return 0
+        fi
+        echo "Network check failed ($i/$retries), retrying in ${delay}s..."
+        sleep "$delay"
+    done
+    echo "ERROR: No network after ${retries} retries"
+    return 1
+}
