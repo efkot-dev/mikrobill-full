@@ -353,7 +353,8 @@ EOF
 $LIST
 EOF
             # shellcheck disable=SC2086
-            "$ACME_HOME/acme.sh" --issue --home "$ACME_HOME" --webroot "$WEB_DIR" $_args \
+            "$ACME_HOME/acme.sh" --issue --server letsencrypt --keylength 2048 \
+                --home "$ACME_HOME" --webroot "$WEB_DIR" $_args \
                 || err "acme issue failed (offline/DNS?) - will retry next start"
             "$ACME_HOME/acme.sh" --install-cert --home "$ACME_HOME" -d "$LK_DOMAIN" \
                 --cert-file "$WP_SSL_CERT" --key-file "$WP_SSL_KEY" --ca-file "$WP_SSL_CHAIN" \
