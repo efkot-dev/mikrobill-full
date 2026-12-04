@@ -5,7 +5,7 @@
 # Apache + ACME (env-mode) + опциональный WordPress.
 #
 # Режимы:
-#   env  - задан MB_DOMAIN: ACME/https.conf/cron наши; LK=P.X, WP=www.X, apex=X;
+#   env  - задан MB_DOMAIN: ACME/cron наши, vhosts в mb-wp.conf; LK=P.X, WP=X (apex), www→редирект;
 #          ядро в GUI должно стоять в "HTTPS на внешнем хостинге".
 #   none - MB_DOMAIN не задан: только base-web ядра, WP не обслуживается.
 # Домены только из env (MB_DOMAIN/MB_LK_PREFIX). domains.conf и чтение SAN серта убраны.
@@ -46,7 +46,6 @@ MB_APACHE_DIR="${MB_APACHE_DIR:-/mikrobill-data/apache}"
 MB_APACHE_CONF="${MB_APACHE_DIR}/mb-wp.conf"
 WP_LOG="${WP_LOG:-/mikrobill-data/wp.log}"
 WP_STATE="${WP_DATA}/.wp_state"
-HTTPS_CONF="${HTTPS_CONF:-/etc/apache2/https.conf}"
 ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
 WP_SSL_DIR="${WP_SSL_DIR:-/etc/apache2/cert}"
 WP_SSL_CERT="${WP_SSL_CERT:-${WP_SSL_DIR}/mikrobill.crt}"
@@ -108,8 +107,8 @@ if [ -n "$WP_ADMIN_NETWORKS" ]; then REQ_IP="$REQ_IP $(printf '%s' "$WP_ADMIN_NE
 REQ_IP=$(printf '%s' "$REQ_IP" | sed 's/^ *//;s/ *$//')
 
 # ------------------------------------------------------------------------------
-# 03. Домены из env (единственный источник) + выбор LK/WP/apex.
-# MB_DOMAIN + MB_LK_PREFIX (дефолт lk) -> LK=P.X, WP=www.X, apex=X.
+# 03. Домены из env (единственный источник) + выбор LK/WP/www-alias..
+# MB_DOMAIN + MB_LK_PREFIX (дефолт lk) -> LK=P.X, WP=X (apex), www.X→редирект на apex.
 # Смена домена на живой установке = правка env контейнера + рестарт.
 # ENABLE_WP=0 вышел в блоке 01 (домен без WP уходит установщику 06).
 # ------------------------------------------------------------------------------
