@@ -1,5 +1,17 @@
 FROM ubuntu:24.04
 
+# --- Версия обвязки: передаётся из workflow (build-args) ---
+ARG VERSION=0.0.0-dev
+ARG GIT_SHA=unknown
+ARG BUILD_DATE=unknown
+
+LABEL org.opencontainers.image.title="mikrobill-full" \
+      org.opencontainers.image.description="MikroBILL wrapper for MikroTik RouterOS 7 (online mode)" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.created="${BUILD_DATE}" \
+      org.opencontainers.image.source="https://github.com/efkot-dev/mikrobill-full"
+
 ENV DEBIAN_FRONTEND=noninteractive \
     DOTNET_ROOT=/usr/share/dotnet \
     PATH=/usr/share/dotnet:$PATH \
@@ -72,6 +84,21 @@ RUN curl -fsSL -o /usr/local/bin/wp \
       https://github.com/wp-cli/wp-cli/releases/download/v2.12.0/wp-cli-2.12.0.phar && \
     echo "ce34ddd838f7351d6759068d09793f26755463b4a4610a5a5c0a97b68220d85c  /usr/local/bin/wp" | sha256sum -c - && \
     chmod +x /usr/local/bin/wp
+
+# --- Паспорт сборки обвязки: версия/коммит/дата + версии компонентов ---
+RUN set -eux; \
+    { \
+      echo "version=${VERSION}"; \
+      echo "git_sha=${GIT_SHA}"; \
+      echo "build_date=${BUILD_DATE}"; \
+      echo "ubuntu=$(. /etc/os-release; echo "$PRETTY_NAME")"; \
+      echo "php=$(php -r 'echo PHP_VERSION;')"; \
+      echo "dotnet=$(dotnet --list-runtimes | grep -m1 'Microsoft.AspNetCore.App 6' | awk '{print $2}')"; \
+      echo "mariadb=$(dpkg-query -W -f='${Version}' mariadb-server)"; \
+      echo "apache=$(dpkg-query -W -f='${Version}' apache2)"; \
+      echo "wp_cli=$(wp --version --allow-root | awk '{print $2}')"; \
+    } > /opt/mikrobill-build-info; \
+    cat /opt/mikrobill-build-info
 
 COPY modules/ /opt/mikrobill-modules/
 
