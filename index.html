@@ -131,6 +131,7 @@ h2{font-size:15px;margin:0 0 8px}
     </select></label>
   </div>
   <p class="hint" style="margin-top:8px" data-i18n="noteBeta"></p>
+  <p class="hint" style="margin-top:4px" data-i18n="noteImage"></p>
  </div>
 
  <!-- ===== BLOCK 07: form passwords ===== -->
@@ -260,8 +261,8 @@ ru:{
  nat:'NAT: одно правило на белый IP (80, 443, 3306, 7402)', boot:'start-on-boot',
  db:'Пароль БД (пусто = автогенерация)', admin:'Пароль админа (пусто = автогенерация)',
  b5:'Версия MikroBILL', mver:'Канал обновления (MB_VERSION)',
- noteBeta:'Образ один и тот же: stable распакован в нём сразу, beta лежит zip-ом (/opt/mikrobill-beta.zip) и распакуется при первом старте, если выбран канал beta.',
- noteImage:'Образ и entrypoint фиксированы: '+DOCKER_IMAGE+' (полный URL реестра, registry-url не трогаем); entrypoint.sh берётся с RAW GitHub. Логин админа по умолчанию: Admin.',
+ noteBeta:'Дистрибутивов в образе нет: выбранный канал (stable/beta) скачивается с mikro-bill.com при первом старте. Первый старт требует интернет; после установки рестарты работают без сети.',
+ noteImage:'Тег образа — версия обвязки (semver), не версия биллинга. Образ: '+DOCKER_IMAGE+'; entrypoint.sh берётся с RAW GitHub. Версию MikroBILL выбирает канал MB_VERSION. Логин админа по умолчанию: Admin.',
  out1:'Шаг 1 — setup.rsc (установка)', out2:'Шаг 2 — uninstall.rsc (удаление, данные сохраняются)',
  out3:'Проверка роутера (ничего не меняет)',
  out4:'Шаг 3 — bootstrap.rsc (доставка скриптов через GitHub Gist)',
@@ -274,8 +275,7 @@ ru:{
  eGistFail:'Ошибка публикации: ', eGistEmpty:'Сначала выберите хранилище и исправьте ошибки - публиковать нечего.',
  copy:'Скопировать', dl:'Скачать', collapse:'Свернуть', expand:'Развернуть', errs:'Ошибки:',
  phSelect:'Сначала выберите хранилище контейнера — без него скрипты не генерируются.',
- diagNote:'Читает и печатает, ничего не меняет. /disk/test — только чтение, ~10 с нагрузки на диск; запускайте в простое.',
- how:'Как применить: скачайте setup.rsc, загрузите в Files роутера (WinBox/FTP) и выполните /import file=setup.rsc. Логи: /log print follow where topics~"container". Порты 80/443 не должны быть заняты сервисом www RouterOS: /ip service set www disabled=yes.',
+ diagNote:'Читает и печатает, ничего не меняет. Показывает паспорт сборки обвязки (build-info.txt) и канал/версию биллинга из данных. /disk/test — только чтение, ~10 с нагрузки на диск; запускайте в простое.',
  eStorage:'Выберите хранилище контейнера.', eWhiteIp:'При включённом NAT укажите белый IP.',
  eIP:'Некорректный IPv4 (IP контейнера / шлюз / белый IP).', eMask:'Маска: число 1-32.',
  eName:'Имя/папка: латиница, цифры, - и _ (1-30).', eBridge:'Укажите имя bridge.',
@@ -308,8 +308,8 @@ en:{
  nat:'NAT: one rule on the white IP (80, 443, 3306, 7402)', boot:'start-on-boot',
  db:'DB password (empty = auto-generate)', admin:'Admin password (empty = auto-generate)',
  b5:'MikroBILL version', mver:'Release channel (MB_VERSION)',
- noteBeta:'Same image: stable is unpacked at build time, beta stays zipped (/opt/mikrobill-beta.zip) and unpacks on first start when the beta channel is selected.',
- noteImage:'Image and entrypoint are fixed: '+DOCKER_IMAGE+' (full registry URL, registry-url untouched); entrypoint.sh comes from GitHub RAW. Default admin login: Admin.',
+ noteBeta:'No distributions inside the image: the selected channel (stable/beta) is downloaded from mikro-bill.com on first start. First start needs internet; after install, restarts work offline.',
+ noteImage:'Image tag = wrapper version (semver), not the billing version. Image: '+DOCKER_IMAGE+'; entrypoint.sh comes from GitHub RAW. MikroBILL version is selected by the MB_VERSION channel. Default admin login: Admin.',
  out1:'Step 1 - setup.rsc (install)', out2:'Step 2 - uninstall.rsc (removal, data kept)',
  out3:'Router check (changes nothing)',
  out4:'Step 3 - bootstrap.rsc (script delivery via GitHub Gist)',
@@ -322,7 +322,7 @@ en:{
  eGistFail:'Publish failed: ', eGistEmpty:'Select storage and fix errors first - there is nothing to publish.',
  copy:'Copy', dl:'Download', collapse:'Collapse', expand:'Expand', errs:'Errors:',
  phSelect:'Select container storage first - scripts are not generated without it.',
- diagNote:'Reads and prints, changes nothing. /disk/test is read-only, ~10 s of disk load; run it while idle.',
+ diagNote:'Reads and prints, changes nothing. Shows the wrapper build passport (build-info.txt) and the billing channel/version from data. /disk/test is read-only, ~10 s of disk load; run it while idle.', how:'Как применить: скачайте setup.rsc, загрузите в Files роутера (WinBox/FTP) и выполните /import file=setup.rsc. Логи: /log print follow where topics~"container". Порты 80/443 не должны быть заняты сервисом www RouterOS: /ip service set www disabled=yes.',
  how:'How to apply: download setup.rsc, upload to router Files (WinBox/FTP) and run /import file=setup.rsc. Logs: /log print follow where topics~"container". Ports 80/443 must not be taken by the RouterOS www service: /ip service set www disabled=yes.',
  eStorage:'Select container storage.', eWhiteIp:'With NAT enabled, provide the white IP.',
  eIP:'Invalid IPv4 (container IP / gateway / white IP).', eMask:'Mask: number 1-32.',
@@ -433,8 +433,8 @@ function updateUi(){
 }
 
 /* ===== BLOCK 15: buildSetup =====
-   Env-минимум: MB_VERSION + опциональные пароли.
-   Домены/сеть/БД-имена НЕ в env: домены -> domains.conf, сеть/БД -> автодефолты. */
+   Env: MB_VERSION + ENABLE_WP/MB_DOMAIN/MB_LK_PREFIX/WEB_URL + опциональные пароли.
+   Домены только из env, сеть/БД-имена -> автодефолты. */
 function buildSetup(c){
   var L=[], ts=new Date().toISOString().slice(0,19).replace('T',' ');
   L.push('# ============================================================');
@@ -443,6 +443,7 @@ function buildSetup(c){
   L.push('# Storage: '+c.disk+'/'+c.folder+' | Container: '+c.name+' @ '+c.ip+'/'+c.mask+' gw '+c.gw);
   L.push('# Network: '+(c.useBridge?'veth in bridge '+c.bridge:'routed veth (router is the edge gateway)'));
   L.push('# Image: '+DOCKER_IMAGE);
+  L.push('# Image tag = wrapper version (semver); MikroBILL version = MB_VERSION channel, downloaded at first start');
   L.push('# Version: '+c.mver+' (MB_VERSION)');
   if(c.wpen){
     var wd0=c.wpdomain.toLowerCase().replace(/^www\./,'');
@@ -676,6 +677,15 @@ function buildDiag(c){
   L.push(':local already [:len [/container/find]]');
   L.push(':if ($already > 0) do={ :log info ("Containers already on this router: " . $already) }');
   L.push('');
+  L.push(':local biFile "'+c.disk+'/'+c.folder+'/build-info.txt"');
+  L.push(':if ([:len [/file/find where name=$biFile]] > 0) do={');
+  L.push('  :log info "--- Wrapper build-info (image) ---"');
+  L.push('  :do { :put [/file/get [find where name=$biFile] contents] } on-error={ :log warning " ! cannot read build-info.txt" }');
+  L.push('} else={ :log info "build-info.txt not found - image older than 1.0.0" }');
+  L.push(':local chFile "'+c.disk+'/'+c.folder+'/data/mb_channel"');
+  L.push(':local verFile "'+c.disk+'/'+c.folder+'/web/web.ver"');
+  L.push(':do { :log info ("MikroBILL channel (runtime): " . [/file/get [find where name=$chFile] contents]) } on-error={}');
+  L.push(':do { :log info ("MikroBILL web.ver (runtime): " . [/file/get [find where name=$verFile] contents]) } on-error={}');     
   L.push(':log info "Optional disk benchmark (read-only, ~10 s, loads the disk):"');
   L.push('/disk/test disk='+c.disk+' direction=read pattern=sequential duration=5s block-size=64KiB thread-count=1 entries-to-show=1');
   L.push('/disk/test disk='+c.disk+' direction=read pattern=random duration=5s block-size=4KiB thread-count=1 entries-to-show=1');
