@@ -597,8 +597,7 @@ function buildSetup(c){
   if(!c.db) L.push('# DB password left empty: auto-generated into /mikrobill-data/secrets/db_password');
   if(!c.admin) L.push('# Admin password left empty: auto-generated into /mikrobill-data/secrets/admin_password (login: Admin)');
   L.push('# Container');
-  L.push('/container/add remote-image=$dockerImage name=$containerName interface=$vethName envlist=$containerName mountlists=$mntList root-dir=($baseDir . "/container") shm-size=256.0MiB logging=yes start-on-boot=$startBoot entrypoint=/bin/bash cmd=/mikrobill-data/entrypoint.sh');
-  L.push(':do { /container/start [find where name=$containerName] } on-error={}');
+  L.push('/container/add remote-image=$dockerImage name=$containerName interface=$vethName envlist=$containerName mountlists=$mntList root-dir=($baseDir . "/container") shm-size=256.0MiB logging=yes start-on-boot=$startBoot stop-time=60s entrypoint=/bin/bash cmd=/mikrobill-data/entrypoint.sh');  L.push(':do { /container/start [find where name=$containerName] } on-error={}');
   L.push('# NAT');
   L.push(':if ($addNat = "yes") do={');
   L.push('  :do { /ip/firewall/nat/add chain=dstnat protocol=tcp dst-address=$whiteIP dst-port=80,443,3306,7402 action=dst-nat to-addresses=$containerIP comment=($tag . "-nat") } on-error={}');
@@ -620,7 +619,7 @@ function buildUninst(c){
   L.push(':local tag ("mb-" . $containerName)');
   L.push(':local vethName ("veth-" . $containerName)');
   L.push(':do { /container/stop [find where name=$containerName] } on-error={}');
-  L.push(':delay 10s');
+  L.push(':delay 60s');
   L.push(':do { /container/remove [find where name=$containerName] } on-error={}');
   L.push(':do { /container/envs/remove [find where list=$containerName] } on-error={}');
   L.push(':do { /container/mounts/remove [find where list=$mntList] } on-error={}');
