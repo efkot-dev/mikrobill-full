@@ -50,7 +50,8 @@ if [ "$NEED_INSTALL" = "1" ]; then
     mkdir -p "$INSTALL_DIR"
     rm -rf "$INSTALL_DIR"/*
 
-    if wget --no-check-certificate -O /tmp/mikrobill.zip "https://mikro-bill.com/downloads/$MB_VERSION"; then
+    if curl -fkSL --retry 3 --retry-delay 5 --retry-all-errors --max-time 600 \
+        -o /tmp/mikrobill.zip "https://mikro-bill.com/downloads/$MB_VERSION"; then
         unzip -o /tmp/mikrobill.zip -d "$INSTALL_DIR"
         rm -f /tmp/mikrobill.zip
     else
