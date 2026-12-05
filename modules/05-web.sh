@@ -460,21 +460,23 @@ wp_disable_autoupdates() {
 }
 
 wp_install_from_network() {
-    wait_for_network "https://api.wordpress.org" || return 1
+    wait_for_network "https://api.wordpress.org/core/version-check/1.7/?locale=ru_RU" || return 1
 
     log "Downloading latest WordPress components from network..."
+    wp_fetch() { curl -fSL --retry 3 --retry-delay 5 --retry-all-errors --max-time 300 "$@"; }
 
-    CORE_JSON=$(curl -fsSL 'https://api.wordpress.org/core/version-check/1.7/?locale=ru_RU')
+    CORE_JSON=$(curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors \
+        'https://api.wordpress.org/core/version-check/1.7/?locale=ru_RU')
     CORE_URL=$(jq -r '[.offers[] | select(.locale=="ru_RU")][0].download // empty' <<<"$CORE_JSON")
     [ -n "$CORE_URL" ] || { err "Cannot get WordPress download URL"; return 1; }
 
-    curl -fSL "$CORE_URL" -o /tmp/wordpress.zip || { err "Cannot download WordPress"; return 1; }
-    curl -fSL "https://downloads.wordpress.org/theme/kadence.zip" -o /tmp/kadence.zip || { err "Cannot download kadence"; return 1; }
-    curl -fSL "https://downloads.wordpress.org/plugin/kadence-blocks.zip" -o /tmp/kadence-blocks.zip || { err "Cannot download kadence-blocks"; return 1; }
-    curl -fSL "https://downloads.wordpress.org/plugin/fluentform.zip" -o /tmp/fluentform.zip || { err "Cannot download fluentform"; return 1; }
-    curl -fSL "https://downloads.wordpress.org/plugin/fluent-smtp.zip" -o /tmp/fluent-smtp.zip || { err "Cannot download fluent-smtp"; return 1; }
-    curl -fSL "https://downloads.wordpress.org/plugin/limit-login-attempts-reloaded.zip" -o /tmp/limit-login-attempts-reloaded.zip || { err "Cannot download limit-login-attempts-reloaded"; return 1; }
-    curl -fSL "https://downloads.wordpress.org/plugin/updraftplus.zip" -o /tmp/updraftplus.zip || { err "Cannot download updraftplus"; return 1; }
+    wp_fetch "$CORE_URL" -o /tmp/wordpress.zip || { err "Cannot download WordPress"; return 1; }
+    wp_fetch "https://downloads.wordpress.org/theme/kadence.zip" -o /tmp/kadence.zip || { err "Cannot download kadence"; return 1; }
+    wp_fetch "https://downloads.wordpress.org/plugin/kadence-blocks.zip" -o /tmp/kadence-blocks.zip || { err "Cannot download kadence-blocks"; return 1; }
+    wp_fetch "https://downloads.wordpress.org/plugin/fluentform.zip" -o /tmp/fluentform.zip || { err "Cannot download fluentform"; return 1; }
+    wp_fetch "https://downloads.wordpress.org/plugin/fluent-smtp.zip" -o /tmp/fluent-smtp.zip || { err "Cannot download fluent-smtp"; return 1; }
+    wp_fetch "https://downloads.wordpress.org/plugin/limit-login-attempts-reloaded.zip" -o /tmp/limit-login-attempts-reloaded.zip || { err "Cannot download limit-login-attempts-reloaded"; return 1; }
+    wp_fetch "https://downloads.wordpress.org/plugin/updraftplus.zip" -o /tmp/updraftplus.zip || { err "Cannot download updraftplus"; return 1; }
 
     return 0
 }
