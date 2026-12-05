@@ -32,6 +32,12 @@ request_container_stop() {
     if [ -n "${MB_PID:-}" ]; then
         kill -TERM "$MB_PID" 2>/dev/null || true
     fi
+    # ---- чистый shutdown MariaDB, иначе SIGKILL оставляет таблицы "not closed properly"
+    if command -v mysqladmin >/dev/null 2>&1 && pidof mysqld >/dev/null 2>&1; then
+        echo "Shutting down MariaDB cleanly..."
+        timeout 8s mysqladmin -uroot shutdown 2>/dev/null || true
+    fi
+    # apache не трогаем: для симптома не нужен (таблицы закрывает mysqld)
 }
 
 trap request_container_stop TERM INT
