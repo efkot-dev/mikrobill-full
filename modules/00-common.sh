@@ -123,14 +123,18 @@ fi
 
 # ------------------------------------------------------------------------------
 # 06. Проверка сети с ретраями.
+#
+# "Сеть есть" = получен ЛЮБОЙ HTTP-ответ (даже 404/403/5xx).
+# "Сети нет" = только транспортный сбой: DNS/TCP/TLS/timeout (http_code=000).
 # ------------------------------------------------------------------------------
 wait_for_network() {
-    local url="${1:-https://mikro-bill.com}" timeout=10 retries=6 delay=5
+    local url="${1:-https://mikro-bill.com}" timeout=10 retries=12 delay=5 i code
     for ((i=1; i<=retries; i++)); do
-        if curl -fsSL --max-time "$timeout" "$url" >/dev/null 2>&1; then
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time "$timeout" "$url" 2>/dev/null || true)
+        if [ -n "$code" ] && [ "$code" != "000" ]; then
             return 0
         fi
-        echo "Network check failed ($i/$retries), retrying in ${delay}s..."
+        echo "Network not ready ($i/$retries), retrying in ${delay}s..."
         sleep "$delay"
     done
     echo "ERROR: No network after ${retries} retries"
