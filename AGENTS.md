@@ -20,7 +20,7 @@
 
 **MikroBILL** (сторонний биллинг для MikroTik, сайт mikro-bill.com) упакован в **один Docker-образ**,
 работающий **внутри MikroTik RouterOS 7** (`/container`, не Docker Engine). Это репо — не сам биллинг,
-а **обвязка**: образ + оркестратор старта + генератор RouterOS-скриптов + авто-релизы.
+а **обвязка**: образ + оркестратор старта + генератор RouterOS-скриптов + ручные релизы обвязки.
 
 - Внутри образа: Ubuntu 24.04, MariaDB, Apache 2.4 + PHP 8.4, .NET 6, WP-CLI, cron, модули старта.
   **Дистрибутивов в образе НЕТ** (онлайн-режим с 2026-12-05): образ ~200 МБ.
@@ -34,12 +34,12 @@
 - Единственная точка монтирования: **`/mikrobill-data`** (папка на диске роутера).
 - Старт **модульный**: `entrypoint.sh` (оркестратор) + `modules/00..07` (шаги).
   - Оркестратор лежит **на диске роутера** (качается с RAW `main` при установке), правится без пересборки.
-  - Модули **ТОЛЬКО в образе** `/opt/mikrobill-modules`. Дискового/env override нет (убран 2026-12-03).
+  - Модули **ТОЛЬКО в образе** `/opt/mikrobill-modules`.
     Обновление модулей = новый образ (repull).
-- **Домены только из env** (`MB_DOMAIN`/`MB_LK_PREFIX`). Файла `domains.conf` нет, чтения SAN серта нет.
-- Релизы: ежедневный GitHub Actions → Docker Hub `efkot/mikrobill-full:<DDMMYYYY>` + `latest`.
+- **Домены только из env** (`MB_DOMAIN`/`MB_LK_PREFIX`).
+-- Релизы: **ручная сборка** (\workflow_dispatch`, semver обвязки `X.Y.Z`) → Docker Hub `<X.Y.Z>` + `<X.Y>` + `sha-<7>`; `latest` — только по флагу `promote_latest`. **Тег образа = версия обвязки; версия биллинга = env `MB_VERSION`** (в образ не входит, в релиз не пишется).`
 - Архитектура: **только `linux/amd64`** → x86 роутер или CHR. ARM не поддерживается.
-- Тестов/линтера/CI-прогонов контейнера нет. Проверка — ручной запуск (пользователь печёт образ в Actions).
+- CI: ручная сборка + smoke в Actions (\bash -n` модулей, наличие 00..07, php/dotnet/wp, паспорт сборки). Полного прогона контейнера нет; проверка на роутере — вручную.`.
 
 ---
 
@@ -64,11 +64,10 @@
 ├── index.html                 # КОНФИГУРАТОР (GitHub Pages), vanilla JS, ru/en; BLOCK 15 = setup с re-run guard
 ├── wp/mikrobill-guard.php     # LEGACY: mu-plugin больше НЕ устанавливается (кандидат на удаление)
 └── .github/workflows/
-    └── auto-release.yml       # ежедневно: версия из stable.zip → build → Docker Hub + Release
+    └── build.yml              # ручной dispatch: version X.Y.Z → build → Docker Hub + Release (без версии биллинга)
 ```
 
-`wp-bundle.yml` **удалён** (2026-12-05): bundle больше не собирается и не нужен.
-Ветки: `main`, `add-beta` (историческая). Теги: `v<DDMMYYYY>`. Старые `wp-bundle-<hash12>` — история, не используются.
+Ветки: main`, `add-beta` (историческая). Теги релизов: `v<X.Y.Z>` (версия обвязки)
 
 ---
 
@@ -134,6 +133,7 @@ bash /mikrobill-data/entrypoint.sh (копия с RAW main) → модули и�
 <disk>/mikrobill/ → /mikrobill-data (единственный mount)
 ├── entrypoint.sh      оркестратор, качается с RAW main при установке
 ├── entrypoint.log     лог старта (tee)
+├── build-info.txt     паспорт сборки обвязки (из образа, перезапись при старте)
 ├── secrets/           db_password, admin_password, wp_db_password, wp_admin_password (600)
 ├── mysql/             → /var/lib/mysql (bind)
 ├── data/              → /var/MikroBILL (bind целиком): MikroBILL.xml, bin/, mb_channel, cert/
@@ -143,6 +143,7 @@ bash /mikrobill-data/entrypoint.sh (копия с RAW main) → модули и�
 
 **Модули — только образ. Домены — только env. Дистрибутивов в образе нет.**
 В образе: `/opt/mikrobill-modules`, `/usr/local/bin/wp` (WP-CLI 2.12.0, sha256-пин), `/usr/share/dotnet`.
+`/opt/mikrobill-build-info` (паспорт: version/git_sha/build_date/версии компонентов) → при каждом старте копируется в `/mikrobill-data/build-info.txt` (читает check.rsc).`
 Runtime-каталоги: `/opt/mikrobill-installer` (создаёт 06 при установке), `/root/.acme.sh`
 (выпуск серта проверен 2026-12-05), `/etc/apache2/cert/` (рабочие серты).
 `/opt/mikrobill-beta.zip`, `/opt/wp-installers`, `BUNDLE_HASH` — **больше не существуют**.
