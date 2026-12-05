@@ -29,15 +29,30 @@ MB_CONTAINER_STOP=0
 request_container_stop() {
     echo "Signal received, stopping container entrypoint"
     MB_CONTAINER_STOP=1
+
+    # ---- 1. Ядро MikroBILL: TERM подтверждён штатным ("Shuting down MikroBILL...").
     if [ -n "${MB_PID:-}" ]; then
         kill -TERM "$MB_PID" 2>/dev/null || true
     fi
-    # ---- чистый shutdown MariaDB, иначе SIGKILL оставляет таблицы "not closed properly"
-    if command -v mysqladmin >/dev/null 2>&1 && pidof mysqld >/dev/null 2>&1; then
+
+    # ---- 2. Чистый shutdown MariaDB.
+    #     Ubuntu 24.04 = MariaDB 10.11: демон mariadbd (mysqld — legacy-симлинк),
+    #     поэтому проверяем ОБА имени, иначе pidof mysqld пусто и shutdown пропускается.
+    if command -v mysqladmin >/dev/null 2>&1 && pidof mariadbd mysqld >/dev/null 2>&1; then
         echo "Shutting down MariaDB cleanly..."
-        timeout 8s mysqladmin -uroot shutdown 2>/dev/null || true
+        timeout 10s mysqladmin -uroot shutdown 2>/dev/null || true
+
+        # ---- 3. Ждём ФАКТИЧЕСКОГО выхода демона: mysqladmin возвращается раньше,
+        #     чем mariadbd закроет таблицы. Выйдем из PID1 раньше — RouterOS добьёт
+        #     mariadbd по SIGKILL, и таблицы останутся "not closed properly".
+        #     10s + 30s = 40s < stop-time=60s (см. index.html / RouterOS).
+        _mb_i=0
+        while pidof mariadbd mysqld >/dev/null 2>&1 && [ "$_mb_i" -lt 30 ]; do
+            sleep 1
+            _mb_i=$((_mb_i + 1))
+        done
     fi
-    # apache не трогаем: для симптома не нужен (таблицы закрывает mysqld)
+    # apache не трогаем: таблицы закрывает mariadbd, а не apache
 }
 
 trap request_container_stop TERM INT
