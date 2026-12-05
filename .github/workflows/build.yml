@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Версия обвязки 1.3.0'
+        description: 'Версия обвязки'
         required: true
         type: string
       promote_latest:
