@@ -62,6 +62,14 @@ if ! declare -F sql_escape >/dev/null 2>&1; then sql_escape() { printf '%s' "$1"
 WPCLI() { wp --allow-root --path="$WP_DIR" "$@"; }
 apache_running() { pidof apache2 >/dev/null 2>&1 || pgrep -x apache2 >/dev/null 2>&1; }
 mb_listen_count() { grep -RhE "^[[:space:]]*Listen[[:space:]]+([^[:space:]]*:)?$1([[:space:]]|$)" /etc/apache2 2>/dev/null | wc -l | tr -d ' '; }
+# 443 принадлежит обвязке. Гасим Listen 443 в ports.conf идемпотентно:
+# ядро/тесты могут комментировать ports.conf сами, и тогда без нашего
+# Listen в mb-wp.conf порт 443 не слушается вообще. Дубль Listen тоже
+# недопустим (apache не стартует), поэтому владелец ровно один — mb-wp.conf.
+mb_own_listen_443() {
+    [ -f /etc/apache2/ports.conf ] || return 0
+    sed -i -E 's/^([[:space:]]*)(Listen[[:space:]]+([^[:space:]]*:)?443([[:space:]].*)?)$/\1# \2 # owned by mb-wp.conf/' /etc/apache2/ports.conf
+}
 calc_service_net() {
     local cidr="$1" ip prefix o1 o2 o3 o4 ipint mask net
     ip=${cidr%/*}; prefix=${cidr#*/}
@@ -305,6 +313,7 @@ wp_apache_apply() {
     local out i
     grep -qF "IncludeOptional ${MB_APACHE_DIR}/" /etc/apache2/apache2.conf 2>/dev/null || \
         printf '\n# MikroBILL WordPress (modules/05-web.sh)\nIncludeOptional %s/*.conf\n' "$MB_APACHE_DIR" >> /etc/apache2/apache2.conf
+    mb_own_listen_443
     wp_write_apache
     if ! out=$(apachectl configtest 2>&1); then
         err "Apache configtest failed, disabling WP snippet:"
