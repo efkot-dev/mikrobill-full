@@ -434,7 +434,7 @@ wp_create_pages() {
 }
 
 wp_create_menu() {
-    local mid lk_url ids id keep
+    local mid lk_url items_json pos slug pid title id dup
     [ -n "${LK_DOMAIN:-}" ] || return 0
     WPCLI core is-installed >/dev/null 2>&1 || return 0
     lk_url="https://${LK_DOMAIN}"
@@ -448,32 +448,50 @@ wp_create_menu() {
         fi
     fi
 
-    # Единый идемпотентный блок меню: создание + чистка дублей + добавление.
-    # ВАЖНО: у `wp menu item list` нет поля url (поля: db_id,type,title,link,position),
-    # старый guard через --field=url молча падал (stderr скрыт) и пункт добавлялся
-    # КАЖДЫЙ старт -> дубли "Личный кабинет". Берём JSON, сравниваем по link
-    # без хвостового слэша (или по нашему заголовку). Первый наш пункт оставляем
-    # (позиция в меню не едет), лишние дубли от прошлых прогонов удаляем.
-    ids=$(WPCLI menu item list "$mid" --format=json 2>/dev/null \
-        | jq -r --arg u "${lk_url%/}" --arg t "Личный кабинет" \
-            '.[] | select((((.link // .url // "") | rtrimstr("/")) == $u) or (.title == $t)) | .db_id' 2>/dev/null)
+    # Единый блок меню: страницы сайта (те же slug, что в wp_create_pages) + ЛК последним.
+    # Идемпотентно: наш пункт оставляем первый, дубли от прошлых прогонов удаляем,
+    # отсутствующие добавляем, порядок фиксируем позициями. Повторный прогон не ломает.
+    # Поля menu item list: db_id,type,title,link,position,object,object_id (поля url НЕТ).
+    items_json=$(WPCLI menu item list "$mid" --format=json \
+        --fields=db_id,type,title,link,position,object,object_id 2>/dev/null)
+    [ -n "$items_json" ] || items_json="[]"
 
-    # shellcheck disable=SC2086
-    keep=0
-    for id in $ids; do
-        if [ "$keep" = 0 ]; then keep=1; continue; fi
-        WPCLI menu item delete "$id" >/dev/null 2>&1 || true
+    pos=0
+    for slug in home tariffs contacts privacy; do
+        pid=$(WPCLI post list --post_type=page --name="$slug" --field=ID 2>/dev/null | head -1)
+        [ -n "$pid" ] || continue
+        title=$(WPCLI post get "$pid" --field=post_title 2>/dev/null)
+        [ -n "$title" ] || title="$slug"
+        pos=$((pos+1))
+        id=$(printf '%s' "$items_json" | jq -r --arg p "$pid" \
+            '[.[] | select(.type=="post_type" and .object=="page" and (.object_id|tostring)==$p) | .db_id] | .[0] // empty' 2>/dev/null)
+        for dup in $(printf '%s' "$items_json" | jq -r --arg p "$pid" \
+            '[.[] | select(.type=="post_type" and .object=="page" and (.object_id|tostring)==$p) | .db_id] | .[1:][]' 2>/dev/null); do
+            WPCLI menu item delete "$dup" >/dev/null 2>&1 || true
+        done
+        if [ -z "$id" ]; then
+            id=$(WPCLI menu item add-post "$mid" "$pid" --title="$title" --porcelain 2>/dev/null)
+        fi
+        [ -n "$id" ] && WPCLI menu item update "$id" --position="$pos" >/dev/null 2>&1 || true
     done
-    if [ "$keep" = 0 ]; then
-        WPCLI menu item add-custom "$mid" "Личный кабинет" "$lk_url" >/dev/null 2>&1 || {
-            err "cannot add LK menu item"; return 1; }
+
+    pos=$((pos+1))
+    id=$(printf '%s' "$items_json" | jq -r --arg u "${lk_url%/}" --arg t "Личный кабинет" \
+        '[.[] | select(.type=="custom" and (((.link//"")|rtrimstr("/"))==$u or .title==$t)) | .db_id] | .[0] // empty' 2>/dev/null)
+    for dup in $(printf '%s' "$items_json" | jq -r --arg u "${lk_url%/}" --arg t "Личный кабинет" \
+        '[.[] | select(.type=="custom" and (((.link//"")|rtrimstr("/"))==$u or .title==$t)) | .db_id] | .[1:][]' 2>/dev/null); do
+        WPCLI menu item delete "$dup" >/dev/null 2>&1 || true
+    done
+    if [ -z "$id" ]; then
+        id=$(WPCLI menu item add-custom "$mid" "Личный кабинет" "$lk_url" --porcelain 2>/dev/null)
     fi
+    [ -n "$id" ] && WPCLI menu item update "$id" --position="$pos" >/dev/null 2>&1 || true
 
     WPCLI menu location assign "$mid" primary >/dev/null 2>&1 \
         || log "theme has no 'primary' menu location - menu left unassigned"
+    log "menu synced: pages + LK, positions 1..${pos}"
     return 0
 }
-
 wp_disable_autoupdates() {
     local p
     for p in $(WPCLI plugin list --field=name 2>/dev/null); do
