@@ -434,7 +434,7 @@ wp_create_pages() {
 }
 
 wp_create_menu() {
-    local mid lk_url items extra
+    local mid lk_url ids id keep
     [ -n "${LK_DOMAIN:-}" ] || return 0
     WPCLI core is-installed >/dev/null 2>&1 || return 0
     lk_url="https://${LK_DOMAIN}"
@@ -448,23 +448,25 @@ wp_create_menu() {
         fi
     fi
 
-    # Один идемпотентный блок: пункты ЛК ищем по url, затем по заголовку
-    # (fallback, если в json нет url); лишние дубли удаляем, при отсутствии
-    # добавляем ровно один. Повторный прогон меню не ломает.
-    items=$(WPCLI menu item list "$mid" --format=json 2>/dev/null | \
-            jq -r --arg u "$lk_url" --arg t "Личный кабинет" \
-               '.[] | select((.type=="custom" and .url==$u) or (.title==$t and .url==$u)) | .db_id' 2>/dev/null)
-    if [ -z "$items" ]; then
+    # Единый идемпотентный блок меню: создание + чистка дублей + добавление.
+    # ВАЖНО: у `wp menu item list` нет поля url (поля: db_id,type,title,link,position),
+    # старый guard через --field=url молча падал (stderr скрыт) и пункт добавлялся
+    # КАЖДЫЙ старт -> дубли "Личный кабинет". Берём JSON, сравниваем по link
+    # без хвостового слэша (или по нашему заголовку). Первый наш пункт оставляем
+    # (позиция в меню не едет), лишние дубли от прошлых прогонов удаляем.
+    ids=$(WPCLI menu item list "$mid" --format=json 2>/dev/null \
+        | jq -r --arg u "${lk_url%/}" --arg t "Личный кабинет" \
+            '.[] | select((((.link // .url // "") | rtrimstr("/")) == $u) or (.title == $t)) | .db_id' 2>/dev/null)
+
+    # shellcheck disable=SC2086
+    keep=0
+    for id in $ids; do
+        if [ "$keep" = 0 ]; then keep=1; continue; fi
+        WPCLI menu item delete "$id" >/dev/null 2>&1 || true
+    done
+    if [ "$keep" = 0 ]; then
         WPCLI menu item add-custom "$mid" "Личный кабинет" "$lk_url" >/dev/null 2>&1 || {
             err "cannot add LK menu item"; return 1; }
-        log "menu: LK item added (menu=$mid)"
-    else
-        extra=$(printf '%s\n' "$items" | tail -n +2 | tr '\n' ' ')
-        if [ -n "${extra// /}" ]; then
-            # shellcheck disable=SC2086
-            WPCLI menu item delete $extra >/dev/null 2>&1 || err "cannot delete duplicate LK items: $extra"
-            log "menu: duplicate LK items removed: $extra"
-        fi
     fi
 
     WPCLI menu location assign "$mid" primary >/dev/null 2>&1 \
