@@ -27,6 +27,12 @@ if [ -f "$CNF" ] && ! grep -q '^skip-name-resolve' "$CNF"; then
     sed -i '/^\[mysqld\]/a skip-log-bin\nskip-name-resolve' "$CNF"
 fi
 
+# Пакет побольше дефолтных 16M: restore UpdraftPlus и импорт демо не должны
+# упираться в max_allowed_packet. Идемпотентно, как и блок выше.
+if [ -f "$CNF" ] && ! grep -q '^max_allowed_packet' "$CNF"; then
+    sed -i '/^\[mysqld\]/a max_allowed_packet = 64M' "$CNF"
+fi
+
 # ------------------------------------------------------------------------------
 # 02. Инициализация datadir.
 # ------------------------------------------------------------------------------
