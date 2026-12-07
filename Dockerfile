@@ -53,7 +53,7 @@ RUN set -eux; \
     for ini in /etc/php/8.4/apache2/php.ini /etc/php/8.4/cli/php.ini; do \
         if [ -f "$ini" ]; then \
             sed -i -E 's/^extension=(curl|mbstring|openssl|pdo|pdo_mysql|mysqli|mysqlnd|sodium|gmp|gd|zip|xml)$/;extension=\1 ; loaded via conf.d or built-in/' "$ini"; \
-            sed -i 's/^memory_limit = .*/memory_limit = 512M/' "$ini"; \
+            sed -i 's/^memory_limit = .*/memory_limit = 256M/' "$ini"; \
             sed -i 's/^upload_max_filesize = .*/upload_max_filesize = 64M/' "$ini"; \
             sed -i 's/^post_max_size = .*/post_max_size = 64M/' "$ini"; \
         fi; \
@@ -71,6 +71,25 @@ RUN set -eux; \
         /var/MikroBILL/secrets; \
     chown -R mysql:mysql /var/run/mysqld; \
     chown -R www-data:www-data /var/www
+
+# Тюнинг под роутер: OPcache (interned strings), лимиты PHP и prefork MPM.
+# Без этого interned_strings_buffer=8 забивается под 100%, а prefork со 150
+# воркерами mod_php способен выесть RAM контейнера вместе с биллингом.
+RUN set -eux; \
+    printf '%s\n' \
+        'opcache.interned_strings_buffer=16' \
+        'opcache.max_accelerated_files=20000' \
+        'opcache.revalidate_freq=60' \
+        'max_execution_time=300' \
+        'max_input_vars=3000' \
+        > /etc/php/8.4/apache2/conf.d/99-mikrobill.ini; \
+    sed -i -E \
+        -e 's/^[[:space:]]*StartServers[[:space:]].*/    StartServers 2/' \
+        -e 's/^[[:space:]]*MinSpareServers[[:space:]].*/    MinSpareServers 2/' \
+        -e 's/^[[:space:]]*MaxSpareServers[[:space:]].*/    MaxSpareServers 5/' \
+        -e 's/^[[:space:]]*MaxRequestWorkers[[:space:]].*/    MaxRequestWorkers 15/' \
+        -e 's/^[[:space:]]*MaxConnectionsPerChild[[:space:]].*/    MaxConnectionsPerChild 1000/' \
+        /etc/apache2/mods-available/mpm_prefork.conf
 
 # .NET 6 ASP.NET Core runtime
 RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh && \
