@@ -401,11 +401,15 @@ build_extra_php() {
     local k
     printf "define('FS_METHOD','direct');\n"
     printf "define('DISALLOW_FILE_EDIT',true);\n"
-    printf "define('WP_AUTO_UPDATE_CORE',false);\n"
-    printf "define('AUTOMATIC_UPDATER_DISABLED',true);\n"
+    printf "define('WP_AUTO_UPDATE_CORE',true);\n"
     printf "define('WP_DEBUG',false);\n"
+    printf "define('WP_DEBUG_DISPLAY',false);\n"
+    printf "define('WP_DEBUG_LOG',true);\n"
+    printf "define('WP_ENVIRONMENT_TYPE','production');\n"
+    printf "define('DISABLE_WP_CRON',true);\n"
+    printf "define('WP_CACHE',true);\n"
     printf "define('WP_MEMORY_LIMIT','256M');\n"
-    printf "define('WP_MAX_MEMORY_LIMIT','512M');\n"
+    printf "define('WP_MAX_MEMORY_LIMIT','256M');\n"
     for k in AUTH_KEY SECURE_AUTH_KEY LOGGED_IN_KEY NONCE_KEY AUTH_SALT SECURE_AUTH_SALT LOGGED_IN_SALT NONCE_SALT; do
         printf "define('%s','%s');\n" "$k" "$(openssl rand -base64 48)"
     done
@@ -502,6 +506,121 @@ wp_disable_autoupdates() {
     done
 }
 
+# Доводка wp-config на ЖИВОЙ установке: константы из build_extra_php попадают
+# только в first install, поэтому здесь добавляем недостающее (set-if-missing)
+# и форсим политику обвязки. Уже определённые вручную служебные не перетираем.
+wp_tune_config() {
+    local name val cur
+    WPCLI core is-installed >/dev/null 2>&1 || return 0
+    while read -r name val; do
+        [ -n "$name" ] || continue
+        WPCLI config has "$name" >/dev/null 2>&1 && continue
+        if WPCLI config set "$name" "$val" --raw >/dev/null 2>&1; then
+            log "wp-config: + $name"
+        else
+            err "wp-config: cannot set $name"
+        fi
+    done <<'EOF'
+DISABLE_WP_CRON true
+WP_DEBUG_DISPLAY false
+WP_DEBUG_LOG true
+WP_ENVIRONMENT_TYPE 'production'
+EOF
+    # Политика обвязки (форсим и на живой установке): мажорные автоапдейты ядра,
+    # потолок памяти 256M. AUTOMATIC_UPDATER_DISABLED глушил бы вообще всё — убираем.
+    cur=$(WPCLI config get WP_AUTO_UPDATE_CORE 2>/dev/null)
+    if [ "$cur" != "true" ]; then
+        WPCLI config set WP_AUTO_UPDATE_CORE true --raw >/dev/null 2>&1 \
+            && log "wp-config: WP_AUTO_UPDATE_CORE -> true (major+minor auto)" \
+            || err "wp-config: cannot set WP_AUTO_UPDATE_CORE"
+    fi
+    if WPCLI config has AUTOMATIC_UPDATER_DISABLED >/dev/null 2>&1; then
+        WPCLI config delete AUTOMATIC_UPDATER_DISABLED >/dev/null 2>&1 \
+            && log "wp-config: - AUTOMATIC_UPDATER_DISABLED" \
+            || err "wp-config: cannot delete AUTOMATIC_UPDATER_DISABLED"
+    fi
+    cur=$(WPCLI config get WP_MAX_MEMORY_LIMIT 2>/dev/null)
+    if [ "$cur" != "256M" ]; then
+        WPCLI config set WP_MAX_MEMORY_LIMIT "'256M'" --raw >/dev/null 2>&1 \
+            && log "wp-config: WP_MAX_MEMORY_LIMIT -> 256M" \
+            || err "wp-config: cannot set WP_MAX_MEMORY_LIMIT"
+    fi
+    return 0
+}
+
+# Системный cron вместо wp-cron на хитах: расписание UpdraftPlus, автоапдейты
+# ядра и чистка кэша должны срабатывать и на малопосещаемом сайте. Crontab живёт
+# в rootfs образа и пересоздаётся при repull — guard идемпотентный, как у ACME.
+wp_cron_guard() {
+    WPCLI core is-installed >/dev/null 2>&1 || return 0
+    pidof cron >/dev/null 2>&1 || cron
+    crontab -l 2>/dev/null | grep -q 'wp cron event run' && return 0
+    if (crontab -l 2>/dev/null; printf '%s\n' \
+        "*/15 * * * * /usr/local/bin/wp --allow-root --path=${WP_DIR} cron event run --due-now >/dev/null 2>&1") | crontab -; then
+        log "system cron for wp-cron installed (*/15)"
+    else
+        err "cannot install wp-cron crontab"
+    fi
+    return 0
+}
+
+# Разовая чистка сайта (маркер персистентный, в /mikrobill-data): закрываем
+# комментарии, убираем Hello/Akismet из core-zip и лишние дефолтные темы
+# (одну оставляем как fallback). Повторные рестарты/repull не повторяют.
+wp_migrate_v1() {
+    local marker="${WP_DATA}/.wp_tune_v1" p t keep
+    [ -f "$marker" ] && return 0
+    WPCLI core is-installed >/dev/null 2>&1 || return 0
+    WPCLI option update default_comment_status closed >/dev/null 2>&1 || true
+    WPCLI option update default_ping_status closed >/dev/null 2>&1 || true
+    for p in hello akismet; do
+        WPCLI plugin is-installed "$p" >/dev/null 2>&1 \
+            && WPCLI plugin delete "$p" >/dev/null 2>&1 || true
+    done
+    keep=""
+    for t in twentytwentyfive twentytwentyfour twentytwentythree; do
+        WPCLI theme is-installed "$t" >/dev/null 2>&1 || continue
+        if [ -z "$keep" ]; then keep="$t"; else WPCLI theme delete "$t" >/dev/null 2>&1 || true; fi
+    done
+    : > "$marker"
+    log "one-time tune v1 applied (comments closed, hello/akismet removed, extra default themes removed)"
+    return 0
+}
+
+# Page-cache (Cache Enabler): идемпотентно ставим/включаем, в т.ч. на живой
+# установке после repull. WP_CACHE задаём сами ДО активации (плагин ставит его
+# не всегда), drop-in advanced-cache.php берём из активации или из плагина.
+wp_page_cache() {
+    local fresh=0
+    WPCLI core is-installed >/dev/null 2>&1 || return 0
+    if ! WPCLI plugin is-installed cache-enabler >/dev/null 2>&1; then
+        WPCLI plugin install cache-enabler --activate >/dev/null 2>&1 \
+            || { err "page cache: cache-enabler install failed"; return 0; }
+        fresh=1
+        log "page cache: cache-enabler installed"
+    fi
+    if ! WPCLI plugin is-active cache-enabler >/dev/null 2>&1; then
+        WPCLI plugin activate cache-enabler >/dev/null 2>&1 || true
+        fresh=1
+    fi
+    if [ "$(WPCLI config get WP_CACHE 2>/dev/null)" != "true" ]; then
+        WPCLI config set WP_CACHE true --raw >/dev/null 2>&1 \
+            && log "wp-config: WP_CACHE -> true" || err "wp-config: cannot set WP_CACHE"
+    fi
+    if [ ! -f "$WP_DIR/wp-content/advanced-cache.php" ] \
+       && [ -f "$WP_DIR/wp-content/plugins/cache-enabler/advanced-cache.php" ]; then
+        cp -f "$WP_DIR/wp-content/plugins/cache-enabler/advanced-cache.php" \
+              "$WP_DIR/wp-content/advanced-cache.php" 2>/dev/null || true
+    fi
+    # TTL 12ч < 24ч жизни nonce -> формы Fluent Forms не ломаются на кэше.
+    # cache_expires — флаг (0/1), cache_expiry_time — часы (опция cache_enabler).
+    WPCLI option patch update cache_enabler cache_expires 1 >/dev/null 2>&1 || true
+    WPCLI option patch update cache_enabler cache_expiry_time 12 >/dev/null 2>&1 || true
+    [ "$fresh" = 1 ] && WPCLI cache-enabler clear >/dev/null 2>&1 || true
+    return 0
+}
+
+
 wp_install_from_network() {
     wait_for_network "https://api.wordpress.org/core/version-check/1.7/?locale=ru_RU" || return 1
 
@@ -520,7 +639,7 @@ wp_install_from_network() {
     wp_fetch "https://downloads.wordpress.org/plugin/fluent-smtp.zip" -o /tmp/fluent-smtp.zip || { err "Cannot download fluent-smtp"; return 1; }
     wp_fetch "https://downloads.wordpress.org/plugin/limit-login-attempts-reloaded.zip" -o /tmp/limit-login-attempts-reloaded.zip || { err "Cannot download limit-login-attempts-reloaded"; return 1; }
     wp_fetch "https://downloads.wordpress.org/plugin/updraftplus.zip" -o /tmp/updraftplus.zip || { err "Cannot download updraftplus"; return 1; }
-
+    wp_fetch "https://downloads.wordpress.org/plugin/cache-enabler.zip" -o /tmp/cache-enabler.zip || { err "Cannot download cache-enabler"; return 1; }
     return 0
 }
 
@@ -602,7 +721,7 @@ wp_first_install() {
     WPCLI language core activate ru_RU >/dev/null 2>&1 || true
 
     WPCLI theme install /tmp/kadence.zip --activate --force || { err "theme install failed"; return 1; }
-    for p in kadence-blocks fluentform fluent-smtp limit-login-attempts-reloaded updraftplus; do
+    for p in kadence-blocks fluentform fluent-smtp limit-login-attempts-reloaded updraftplus cache-enabler; do
         WPCLI plugin install "/tmp/$p.zip" --activate --force || { err "plugin install failed: $p"; return 1; }
     done
 
@@ -631,10 +750,14 @@ if [ "$WP_CERT" = 1 ] && [ -n "$WP_DOMAIN" ]; then
         WP_ADMIN_PASS=$(cat "$SECRET_DIR/wp_admin_password"); chmod 600 "$SECRET_DIR/wp_admin_password"
         if wp_ensure_database; then
             if [ -f "$WP_DIR/wp-config.php" ] && WPCLI core is-installed >/dev/null 2>&1; then
-                wp_perms || true
+                wp_tune_config || true
             else
                 wp_first_install
             fi
+            wp_page_cache || true
+            wp_cron_guard || true
+            wp_migrate_v1 || true
+            wp_perms || true
             wp_create_menu || err "LK menu link was not created"
             wp_set_urls "$WP_BASE_URL" || true
             cat > "$WP_STATE" <<EOF
