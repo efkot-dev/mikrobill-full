@@ -38,9 +38,12 @@ warn() { echo "ВНИМАНИЕ: $*" >&2; }
 
 [ "$(id -u)" = "0" ] || die "запусти от root"
 
+# os-release sourced только в подоболочке: его NAME/VERSION не должны
+# перетирать наши константы (NAME="Debian GNU/Linux" ломал docker run).
 if [ -r /etc/os-release ]; then
-    . /etc/os-release
-    [ "${ID:-}" = "debian" ] && [ "${VERSION_ID:-}" = "13" ] || warn "ожидался Debian 13, продолжаю на свой страх"
+    ( . /etc/os-release
+      [ "${ID:-}" = "debian" ] && [ "${VERSION_ID:-}" = "13" ] ) \
+      || warn "ожидался Debian 13, продолжаю на свой страх"
 fi
 
 # ------------------------------------------------------------------------------
@@ -131,6 +134,13 @@ if [ "$HAVE_CONTAINER" = "1" ]; then
 elif [ -s "$MARKER" ]; then
     # shellcheck disable=SC1090
     . "$MARKER"
+    ENV_ARGS=(-e "MB_VERSION=${MB_VERSION:-stable}" -e "ENABLE_WP=${ENABLE_WP:-0}"
+              -e "ADMIN_LOGIN=$ADMIN_LOGIN" -e "ADMIN_PASSWORD=$ADMIN_PASSWORD")
+    [ -n "${MB_DOMAIN:-}" ] && ENV_ARGS+=(-e "MB_DOMAIN=$MB_DOMAIN")
+    if [ "${ENABLE_WP:-0}" = "1" ]; then
+        ENV_ARGS+=(-e "MB_LK_PREFIX=${MB_LK_PREFIX:-lk}" -e "WEB_URL=$WEB_URL")
+        [ -n "${WP_ADMIN_NETWORKS:-}" ] && ENV_ARGS+=(-e "WP_ADMIN_NETWORKS=$WP_ADMIN_NETWORKS")
+    fi
 else
     [ -t 0 ] || die "первый запуск требует терминал: скачай файл и запусти (curl -fsSL -o deploy.sh <URL> && bash deploy.sh), не через curl | bash"
 
@@ -339,6 +349,10 @@ done
 [ "$ERR_OK" = "1" ] || warn "mysql/*.err ещё нет — jail mikrobill-mysql может не стартовать; перезапусти deploy после подъёма БД"
 
 systemctl enable --now fail2ban || warn "fail2ban не стартовал"
+for _ in $(seq 1 10); do
+    fail2ban-client ping >/dev/null 2>&1 && break
+    sleep 1
+done
 fail2ban-client reload || true
 
 # ------------------------------------------------------------------------------
