@@ -110,7 +110,11 @@ wp_cert_expired() { openssl x509 -in "$WP_SSL_CERT" -noout -checkend 0 >/dev/nul
 # ------------------------------------------------------------------------------
 log "container address: ${CONTAINER_IP:-unknown}/${CONTAINER_MASK:-unknown} (iface: ${MB_IFACE:-unknown})"
 REQ_IP=""
-[ -n "${CONTAINER_IP:-}" ] && REQ_IP=$(calc_service_net "${CONTAINER_IP}/${CONTAINER_MASK}")
+# Host-network (VPS): «служебная сеть» = сеть самого хоста, авто-Require ip
+# отрезал бы удалённого админа. Ограничиваем только явными WP_ADMIN_NETWORKS.
+if [ "${MB_HOST_NETWORK:-0}" != "1" ]; then
+    [ -n "${CONTAINER_IP:-}" ] && REQ_IP=$(calc_service_net "${CONTAINER_IP}/${CONTAINER_MASK}")
+fi
 if [ -n "$WP_ADMIN_NETWORKS" ]; then REQ_IP="$REQ_IP $(printf '%s' "$WP_ADMIN_NETWORKS" | tr ',' ' ' | tr -s ' ')"; fi
 REQ_IP=$(printf '%s' "$REQ_IP" | sed 's/^ *//;s/ *$//')
 
