@@ -10,6 +10,7 @@
 # Блоки:
 # 01. Инициализация состояния супервизора.
 # 02. Обработка сигналов остановки контейнера.
+# 02b. Проброс логов Apache на mount (для fail2ban на хосте).
 # 03. Основной цикл супервизора.
 # 04. Обработка явной остановки сервиса.
 # 05. Запуск ядра MikroBILL.
@@ -56,6 +57,30 @@ request_container_stop() {
 }
 
 trap request_container_stop TERM INT
+
+# ------------------------------------------------------------------------------
+# 02b. Проброс логов Apache на mount.
+#      Реальные файлы пишет Apache; tail -F переживает rotate/graceful.
+#      -n 0: историю не дублируем, только новые строки (fail2ban читает mount).
+#      Стандартные файлы создаём заранее: при ENABLE_WP=0 Apache поднимает ядро
+#      позже, и glob на пустом каталоге не поймал бы ничего.
+#      MySQL error-log (*.err) и так в datadir на mount — проброс не нужен.
+# ------------------------------------------------------------------------------
+if [ "${MB_LOG_TAILS:-0}" != "1" ]; then
+    export MB_LOG_TAILS=1
+    mkdir -p /mikrobill-data/logs
+    touch /var/log/apache2/error.log /var/log/apache2/access.log \
+          /var/log/apache2/other_vhosts_access.log 2>/dev/null || true
+    for _mb_lf in /var/log/apache2/*access.log; do
+        [ -f "$_mb_lf" ] || continue
+        tail -n 0 -F "$_mb_lf" >> /mikrobill-data/logs/apache-access.log 2>/dev/null &
+    done
+    for _mb_lf in /var/log/apache2/*error.log; do
+        [ -f "$_mb_lf" ] || continue
+        tail -n 0 -F "$_mb_lf" >> /mikrobill-data/logs/apache-error.log 2>/dev/null &
+    done
+    echo "Apache log tails started -> /mikrobill-data/logs/"
+fi
 
 # ------------------------------------------------------------------------------
 # 03. Основной цикл супервизора.
