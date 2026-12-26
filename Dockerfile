@@ -72,6 +72,14 @@ RUN set -eux; \
     chown -R mysql:mysql /var/run/mysqld; \
     chown -R www-data:www-data /var/www
 
+# Локали: данные в образе, выбор на старте через MB_LOCALE (00-common).
+RUN apt-get update && apt-get install -y --no-install-recommends locales \
+    && printf 'ru_RU.UTF-8 UTF-8\nen_US.UTF-8 UTF-8\n' > /etc/locale.gen \
+    && locale-gen \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives \
+       /usr/share/i18n/charmaps /usr/share/i18n/locales
+
 # Тюнинг под роутер: OPcache (interned strings), лимиты PHP и prefork MPM.
 # Без этого interned_strings_buffer=8 забивается под 100%, а prefork со 150
 # воркерами mod_php способен выесть RAM контейнера вместе с биллингом.
