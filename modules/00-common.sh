@@ -14,6 +14,7 @@
 # 05. Сеть контейнера.
 # 06. Проверка сети с ретраями.
 # 07. Паспорт сборки обвязки
+# 08. Локаль процессов. Данные в образе
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -154,4 +155,18 @@ if [ -f "$BUILD_INFO_SRC" ]; then
     if cp -f "$BUILD_INFO_SRC" "$BUILD_INFO_DST" 2>/dev/null; then
         echo "build-info: wrapper $(sed -n 's/^version=//p' "$BUILD_INFO_SRC")"
     fi
+fi
+
+# 08. Локаль процессов. Данные в образе, тут только выбор.
+# .NET: LC_ALL/LC_MESSAGES/LANG → ru_RU.UTF-8 = ru-RU (ICU уже есть).
+MB_LOCALE="${MB_LOCALE:-ru_RU.UTF-8}"
+
+_mb_loc=$(printf '%s' "$MB_LOCALE" | tr '[:upper:]' '[:lower:]' | sed 's/utf-8$/utf8/')
+if locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | grep -qxF "$_mb_loc"; then
+    export LANG="$MB_LOCALE"
+    export LC_NUMERIC=C.UTF-8   # shell/awk парсят числа с точкой; .NET это не мешает
+    echo "Locale: $MB_LOCALE"
+else
+    export LANG=C.UTF-8
+    echo "WARN: MB_LOCALE='$MB_LOCALE' не сгенерирована в образе, fallback C.UTF-8"
 fi
