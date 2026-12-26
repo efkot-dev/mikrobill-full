@@ -109,7 +109,7 @@ capture_env() {
         case "$kv" in
             MB_VERSION=*|MB_DOMAIN=*|MB_LK_PREFIX=*|ENABLE_WP=*|ADMIN_LOGIN=*|ADMIN_PASSWORD=*|\
             DB_NAME=*|DB_USER=*|DB_PASSWORD=*|WP_ADMIN_USER=*|WP_ADMIN_PASS=*|WP_DB_PASS=*|\
-            WP_ADMIN_NETWORKS=*|WEB_URL=*|CONTAINER_IP=*|CONTAINER_MASK=*)
+            WP_ADMIN_NETWORKS=*|WEB_URL=*|CONTAINER_IP=*|CONTAINER_MASK=*|MB_LOCALE=*)
                 ENV_ARGS+=(-e "$kv") ;;
         esac
     done < <(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" 2>/dev/null)
@@ -122,6 +122,7 @@ write_marker() {
         printf 'ENABLE_WP=%q\n'         "${ENABLE_WP:-0}"
         printf 'MB_DOMAIN=%q\n'         "${MB_DOMAIN:-}"
         printf 'MB_LK_PREFIX=%q\n'      "${MB_LK_PREFIX:-lk}"
+        printf 'MB_LOCALE=%q\n'         "${MB_LOCALE:-ru_RU.UTF-8}"
         printf 'WEB_URL=%q\n'           "${WEB_URL:-}"
         printf 'ADMIN_LOGIN=%q\n'       "$ADMIN_LOGIN"
         printf 'ADMIN_PASSWORD=%q\n'    "$ADMIN_PASSWORD"
@@ -135,7 +136,8 @@ elif [ -s "$MARKER" ]; then
     # shellcheck disable=SC1090
     . "$MARKER"
     ENV_ARGS=(-e "MB_VERSION=${MB_VERSION:-stable}" -e "ENABLE_WP=${ENABLE_WP:-0}"
-              -e "ADMIN_LOGIN=$ADMIN_LOGIN" -e "ADMIN_PASSWORD=$ADMIN_PASSWORD")
+              -e "ADMIN_LOGIN=$ADMIN_LOGIN" -e "ADMIN_PASSWORD=$ADMIN_PASSWORD"
+              -e "MB_LOCALE=${MB_LOCALE:-ru_RU.UTF-8}")
     [ -n "${MB_DOMAIN:-}" ] && ENV_ARGS+=(-e "MB_DOMAIN=$MB_DOMAIN")
     if [ "${ENABLE_WP:-0}" = "1" ]; then
         ENV_ARGS+=(-e "MB_LK_PREFIX=${MB_LK_PREFIX:-lk}" -e "WEB_URL=$WEB_URL")
@@ -147,6 +149,10 @@ else
     read -r -p "Канал биллинга stable/beta [stable]: " MB_VERSION < /dev/tty
     MB_VERSION=${MB_VERSION:-stable}
     case "$MB_VERSION" in stable|beta) ;; *) die "канал должен быть stable или beta";; esac
+
+    read -r -p "Локаль ядра, форматы дат/чисел [ru_RU.UTF-8]: " MB_LOCALE < /dev/tty
+    MB_LOCALE=${MB_LOCALE:-ru_RU.UTF-8}
+    printf '%s' "$MB_LOCALE" | grep -Eq '^[A-Za-z0-9_.-]+$' || die "некорректное имя локали (пример: ru_RU.UTF-8)"
 
     read -r -p "Домен (пусто = работа по IP, HTTPS делает ядро в GUI): " MB_DOMAIN < /dev/tty
     MB_DOMAIN=$(printf '%s' "$MB_DOMAIN" | tr 'A-Z' 'a-z' | tr -d ' \t\r\n')
@@ -192,7 +198,8 @@ else
     fi
 
     ENV_ARGS=(-e "MB_VERSION=$MB_VERSION" -e "ENABLE_WP=$ENABLE_WP"
-              -e "ADMIN_LOGIN=$ADMIN_LOGIN" -e "ADMIN_PASSWORD=$ADMIN_PASSWORD")
+              -e "ADMIN_LOGIN=$ADMIN_LOGIN" -e "ADMIN_PASSWORD=$ADMIN_PASSWORD"
+              -e "MB_LOCALE=$MB_LOCALE")
     [ -n "$MB_DOMAIN" ] && ENV_ARGS+=(-e "MB_DOMAIN=$MB_DOMAIN")
     if [ "$ENABLE_WP" = "1" ]; then
         ENV_ARGS+=(-e "MB_LK_PREFIX=$MB_LK_PREFIX" -e "WEB_URL=$WEB_URL")
@@ -249,10 +256,11 @@ fi
 # Маркер параметров обновляем из фактического env контейнера.
 if docker inspect "$NAME" >/dev/null 2>&1; then
     MB_VERSION=""; ENABLE_WP=""; MB_DOMAIN=""; MB_LK_PREFIX=""; WEB_URL=""
-    ADMIN_LOGIN=""; ADMIN_PASSWORD=""; WP_ADMIN_NETWORKS=""
+    ADMIN_LOGIN=""; ADMIN_PASSWORD=""; WP_ADMIN_NETWORKS=""; MB_LOCALE=""
     while IFS= read -r kv; do
         case "$kv" in
             MB_VERSION=*) MB_VERSION=${kv#*=} ;;
+            MB_LOCALE=*) MB_LOCALE=${kv#*=} ;;
             ENABLE_WP=*) ENABLE_WP=${kv#*=} ;;
             MB_DOMAIN=*) MB_DOMAIN=${kv#*=} ;;
             MB_LK_PREFIX=*) MB_LK_PREFIX=${kv#*=} ;;
@@ -393,6 +401,7 @@ echo "Админ биллинга: ${ADMIN_LOGIN:-Admin} / ${ADMIN_PASSWORD:-?}"
 echo "MySQL (публичный): ${IP:-<IP>}:3306  БД=mikrobill  пользователь=mikrobill  пароль=$DB_PASS"
 echo "  ходит MikroRemote с динамических IP; 3 неудачных входа/10мин = бан 1ч (разбан ниже)."
 echo "Данные:    $DATA  (mysql/ web/ data/ secrets/ acme/ cert/)"
+echo "Локаль ядра: ${MB_LOCALE:-ru_RU.UTF-8} (env MB_LOCALE; данные локалей зашиты в образ)"
 echo "Логи:      $DATA/logs/apache-access.log, apache-error.log; MySQL: $DATA/mysql/*.err; старт: $DATA/entrypoint.log"
 echo "Rate-limit: $NFT_FILE (60/мин burst 20, порты 80/443/7402/3306; после правки: nft -f $NFT_FILE)"
 echo "Jail web:   $JAIL_WEB (5/600/3600); jail mysql: $JAIL_MYSQL (3/600/3600); после правки: fail2ban-client reload"
