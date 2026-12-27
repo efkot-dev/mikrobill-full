@@ -110,7 +110,7 @@ curl -fsSL -o deploy.sh https://raw.githubusercontent.com/efkot-dev/mikrobill-fu
 bash deploy.sh
 ```
 
-Первый запуск — **с терминала** (интерактив: канал, домен, WP, логин/пароль админа;
+Первый запуск — **с терминала** (интерактив: канал, локаль, домен, WP, логин/пароль админа;
 при `curl ... | bash` скрипт откажется и попросит скачать файл). Повторный запуск
 идемпотентен: вопросов нет, данные и пароли не трогаются; при выходе нового образа
 скрипт сам делает repull (пересоздание контейнера, данные на mount живут).
@@ -126,6 +126,8 @@ bash deploy.sh
 - nftables: точечная таблица `inet mikrobill` **policy accept**, rate-limit новых
   соединений на `{80,443,7402,3306}` (60/мин, burst 20, `over`, `counter`, loopback не
   лимитируется). Чужие таблицы и `nftables.conf` не перетираются — только `include`;
+- конфиг проверяется (`fail2ban-client -t`) до применения — кривой фильтр остановит
+  деплой с ошибкой, а не оставит хост без защиты;
 - fail2ban: два автономных jail (без `[DEFAULT]`):
   - `mikrobill` — неудачные входы WP (`POST wp-login.php → 200`), 5 попыток/10 мин → бан 1 ч;
   - `mikrobill-mysql` — штатный фильтр `mysqld-auth` по error-log MariaDB
@@ -173,6 +175,18 @@ RouterOS: <disk>/mikrobill/ → /mikrobill-data      VPS: /mikrobill-data → /m
 └── container/      root-dir (rootfs образа, только RouterOS)
 ```
 
+## Локаль ядра (форматы дат и чисел)
+
+По умолчанию ядро работает в `ru_RU.UTF-8` (`MB_LOCALE`): даты в описаниях операций —
+`дд.мм.гггг`, дробный разделитель — запятая. Данные локалей (`ru_RU`, `en_US`) зашиты в
+образ; выбор — `MB_LOCALE` на каждом старте (RouterOS: `/container/envs`, VPS: интерактив
+`deploy.sh` / `deploy.env`). Можно задать `en_US.UTF-8` или `C.UTF-8` (нейтральная: точка,
+24ч, без денежного формата). Если локаль не сгенерирована в образе — fallback `C.UTF-8`
+с предупреждением в `entrypoint.log`. Уже записанные описания операций не меняются —
+локаль влияет на новые начисления. `TZ` (часовой пояс) — отдельная переменная, от локали
+не зависит.
+
+
 ## Переменные окружения
 
 | Переменная | Назначение | По умолчанию |
@@ -190,6 +204,7 @@ RouterOS: <disk>/mikrobill/ → /mikrobill-data      VPS: /mikrobill-data → /m
 | `WP_ADMIN_USER` / `WP_ADMIN_PASS` / `WP_DB_PASS` | переопределение WP-кредов | `wpadmin` / secrets |
 | `WP_ADMIN_NETWORKS` | доп. CIDR, которым разрешён wp-admin | — |
 | `MB_HOST_NETWORK` | `1` — VPS host-network: отключает авто-`Require ip` служебной сети | ставит `deploy.sh` |
+| `MB_LOCALE` | локаль ядра: форматы дат/чисел в описаниях операций (.NET → ru-RU) | `ru_RU.UTF-8` |
 | `TZ` | часовой пояс контейнера | VPS: ставит `deploy.sh` с хоста |
 
 Домены задаются **только через env**. Файла `domains.conf` нет.
