@@ -315,7 +315,7 @@ cat > "$FILTER_FILE" <<'F2B'
 # Админка биллинга неудачные входы НЕ логирует — её защита: пароль + rate-limit.
 failregex = ^<HOST> \S+ \S+ \[[^\]]+\] "POST /(?:wp/)?wp-login\.php[^"]*" 200 \d+
 ignoreregex =
-datepattern = %d/%b/%Y:%H:%M:%S %z
+datepattern = %%d/%%b/%%Y:%%H:%%M:%%S %%z
 F2B
 
 cat > "$JAIL_WEB" <<'JAIL'
@@ -361,6 +361,7 @@ for _ in $(seq 1 10); do
     fail2ban-client ping >/dev/null 2>&1 && break
     sleep 1
 done
+fail2ban-client -t || die "fail2ban: невалидный конфиг (проверь filter.d/jail.d), баны НЕ работают"
 fail2ban-client reload || true
 
 # ------------------------------------------------------------------------------
