@@ -52,6 +52,9 @@ WP-CLI 2.12.0 (sha256-пин), cron, HEALTHCHECK (80+7402), модули ста�
   на VPS работает entrypoint из образа (внешнюю копию НЕ класть — она перебивает образную).
   Модули **ТОЛЬКО в образе** `/opt/mikrobill-modules`; обновление модулей = repull.
 - Домены только из env (`MB_DOMAIN`/`MB_LK_PREFIX`).
+- Локаль ядра: `MB_LOCALE` (дефолт `ru_RU.UTF-8`). Данные локалей (ru_RU/en_US) зашиты в
+  образ (`locales` + `locale-gen`), выбор/экспорт — блок 08 `00-common` на каждом старте;
+  .NET-ядро берёт культуру из `LANG` → `ru-RU` (§7c).
 - Релизы: ручная сборка (`workflow_dispatch`, semver обвязки `X.Y.Z`) → Docker Hub
   `X.Y.Z` + `X.Y` + `sha-<7>`; `latest` только по флагу `promote_latest`.
   Тег образа = версия обвязки; версия биллинга = env `MB_VERSION`, в релиз не пишется.
@@ -71,10 +74,10 @@ WP-CLI 2.12.0 (sha256-пин), cron, HEALTHCHECK (80+7402), модули ста�
 ├── .dockerignore              # allowlist: Dockerfile, .dockerignore, entrypoint.sh, modules/
 ├── .gitignore
 ├── entrypoint.sh              # ОРКЕСТРАТОР: только грузит модули (каталог из образа)
-├── deploy.sh                  # VPS Debian 13: пакеты/daemon.json/run/nft/fail2ban/TZ/ИТОГО
+├── deploy.sh                  # VPS Debian 13: пакеты/daemon.json/run/nft/fail2ban/TZ/MB_LOCALE/ИТОГО
 ├── undeploy.sh                # VPS: удалить только проектное (--yes, --keep-data)
 ├── modules/                   # ШАГИ СТАРТА, копируются в /opt/mikrobill-modules
-│   ├── 00-common.sh           #   пути, env-дефолты, is_mounted/bind_dir/sql_escape, автодетект сети, wait_for_network
+│   ├── 00-common.sh           #   пути, env-дефолты, is_mounted/bind_dir/sql_escape, автодетект сети, wait_for_network, локаль MB_LOCALE (блок 08)
 │   ├── 01-system-shims.sh     #   фейковые systemctl/busctl/dbus-send (без systemd)
 │   ├── 02-bind-mounts.sh      #   bind mysql/web/data/acme/cert (НЕ модули); уже смонтированное пропускает
 │   ├── 03-secrets.sh          #   пароли DB/admin/WP → secrets/
@@ -135,7 +138,7 @@ setup.rsc содержит re-run guard (§9).
 ### Модули
 | Модуль | Делает |
 |---|---|
-| `00-common` | пути/env-дефолты, функции, автодетект IP/mask, wait_for_network (§7b), чистка протухшего IPC |
+| `00-common` | пути/env-дефолты, функции, автодетект IP/mask, wait_for_network (§7b), чистка протухшего IPC, локаль MB_LOCALE (блок 08, §7c) |
 | `01-system-shims` | stub systemctl/busctl/dbus-send; apache/httpd→apachectl, mikrobill→флаги |
 | `02-bind-mounts` | bind mysql/web/data/acme/cert; **уже смонтированные цели пропускает** (VPS: 5×-v → bind не нужен, caps не нужны) |
 | `03-secrets` | пароли env→файл, иначе генерация (openssl rand -hex, chmod 600) |
@@ -220,6 +223,16 @@ MySQL error-log: `log_error` нигде не задан → mysqld_safe пише
 скачиванием дистрибутива. Не sleep-магия: readiness-ожидания (mysqladmin ping в 04,
 wait_for_network в 06).
 
+### 7c. Локаль (MB_LOCALE)
+Данные локалей зашиты в образ (Dockerfile: `locales` + `locale-gen ru_RU.UTF-8 en_US.UTF-8`,
+исходники i18n после генерации удалены). Блок 08 `00-common` на каждом старте читает
+`MB_LOCALE` (дефолт `ru_RU.UTF-8`), сверяет с `locale -a`, экспортирует `LANG` и пинит
+`LC_NUMERIC=C.UTF-8` (числа в shell/awk с точкой). `LC_ALL` намеренно не задаётся —
+перебил бы пин. Неизвестная локаль → fallback `C.UTF-8` + WARN. .NET-ядро берёт культуру
+из `LC_ALL`/`LC_MESSAGES`/`LANG` → `ru-RU` (ICU есть через php-intl): форматы дат/чисел
+в НОВЫХ описаниях операций; уже записанные не меняются. Маркеры не нужны — export
+идемпотентен каждый старт. TZ (§7) и локаль — разные вещи: TZ = часовой пояс хоста.
+
 ---
 
 ## 8. Релизы
@@ -281,7 +294,14 @@ wait_for_network в 06).
     logpath=/mikrobill-data/mysql/*.err, 3/600/3600.
   - Оба: backend=polling, ignoreip=127.0.0.1/8 ::1, banaction=nftables-multiport[blocktype=drop].
   - logpath обязан существовать до старта jail (touch / ожидание .err ≤60s).
-  - Экшн nftables живёт в `inet f2b-table`/`f2b-chain`, у каждого jail свой set; соседство безопасно.
+  - Экшн nftables живёт в `inet f2b-table`/`f2b-chain`, у каждого jail свой set; соседство
+    безопасно. Сеты создаются по ПЕРВОМУ бану (on-demand) — отсутствие сета ≠ поломка.
+  - datepattern своего фильтра экранируется `%%` (configparser-интерполяция fail2ban):
+    `%%d/%%b/%%Y:%%H:%%M:%%S %%z`. Одиночный `%` роняет ВЕСЬ fail2ban-server при старте
+    (все jail, включая чужие sshd/xrdp).
+  - Перед reload — gate `fail2ban-client -t || die`: кривой фильтр валит деплой с понятной
+    ошибкой, а не оставляет хост без банов.
+  - После `systemctl restart` ждать `fail2ban-client ping` (асинхронный старт, сокет ~1s).
   - Админка биллинга неудачные входы НЕ логирует → jail её не покрывает (пароль + rate-limit).
     7402 в fail2ban не заводится.
 - **Логи:** 07 (блок 02b) пробрасывает реальные файлы Apache tail'ами на mount:
@@ -350,6 +370,10 @@ wait_for_network в 06).
   применятся, пока не обновить внешнюю копию (RouterOS) / не класть её (VPS).
 - Старый deploy.sh + новый образ = половина фикса; обновлять оба.
 - Бан по IP за CGNAT = collateral; само-локаут с консоли.
+- `%` в конфигах fail2ban = `%%`: одиночный `%` в datepattern роняет весь fail2ban-server
+  (все jail). Лечится экранированием; gate `-t` в deploy.sh (§10).
+- fail2ban стартует асинхронно (ждать ping после restart); nft-сеты — по первому бану.
+- MB_LOCALE: не задавать `LC_ALL` (перебьёт пин `LC_NUMERIC=C.UTF-8`); .NET читает `LANG`.
 - README может отставать от кода (приоритет §0).
 
 ---
