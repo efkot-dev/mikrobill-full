@@ -38,6 +38,11 @@ warn() { echo "ВНИМАНИЕ: $*" >&2; }
 
 [ "$(id -u)" = "0" ] || die "запусти от root"
 
+# Native-таргет взаимоисключающий: свои systemd units занимают порты и данные.
+if [ -f /etc/systemd/system/mikrobill.service ]; then
+    die "обнаружен native-таргет (mikrobill.service): сначала bash undeploy-native.sh --keep-data"
+fi
+
 # os-release sourced только в подоболочке: его NAME/VERSION не должны
 # перетирать наши константы (NAME="Debian GNU/Linux" ломал docker run).
 if [ -r /etc/os-release ]; then
