@@ -20,36 +20,33 @@
 # Нужно, чтобы MySQL слушал не только localhost, и чтобы не использовался
 # binary log, который в контейнере обычно не нужен.
 # ------------------------------------------------------------------------------
-CNF=/etc/mysql/mariadb.conf.d/50-server.cnf
+if [ "${MB_NATIVE:-0}" = "1" ]; then
+    # Native: конфиг — drop-in 99-mikrobill.cnf, init datadir — deploy-native.sh,
+    # демон владеет systemd. root lokalно через unix_socket (штатный Debian).
+    systemctl enable --now mariadb || true
+else
+    CNF=/etc/mysql/mariadb.conf.d/50-server.cnf
 
-if [ -f "$CNF" ] && ! grep -q '^skip-name-resolve' "$CNF"; then
-    sed -i 's/^bind-address\s*=.*/bind-address = 0.0.0.0/' "$CNF"
-    sed -i '/^\[mysqld\]/a skip-log-bin\nskip-name-resolve' "$CNF"
-fi
-
-# Пакет побольше дефолтных 16M: restore UpdraftPlus и импорт демо не должны
-# упираться в max_allowed_packet. Идемпотентно, как и блок выше.
-if [ -f "$CNF" ] && ! grep -q '^max_allowed_packet' "$CNF"; then
-    sed -i '/^\[mysqld\]/a max_allowed_packet = 64M' "$CNF"
-fi
-
-# ------------------------------------------------------------------------------
-# 02. Инициализация datadir.
-# ------------------------------------------------------------------------------
-if [ ! -d /var/lib/mysql/mysql ]; then
-    echo "Initializing MariaDB..."
-
-    if command -v mariadb-install-db >/dev/null 2>&1; then
-        mariadb-install-db --user=mysql --datadir=/var/lib/mysql >/dev/null
-    else
-        mysql_install_db --user=mysql --datadir=/var/lib/mysql >/dev/null
+    if [ -f "$CNF" ] && ! grep -q '^skip-name-resolve' "$CNF"; then
+        sed -i 's/^bind-address\s*=.*/bind-address = 0.0.0.0/' "$CNF"
+        sed -i '/^\[mysqld\]/a skip-log-bin\nskip-name-resolve' "$CNF"
     fi
-fi
 
-# ------------------------------------------------------------------------------
-# 03. Запуск mysqld_safe.
-# ------------------------------------------------------------------------------
-mysqld_safe --skip-syslog &
+    if [ -f "$CNF" ] && ! grep -q '^max_allowed_packet' "$CNF"; then
+        sed -i '/^\[mysqld\]/a max_allowed_packet = 64M'
+    fi
+
+    if [ ! -d /var/lib/mysql/mysql ]; then
+        echo "Initializing MariaDB..."
+        if command -v mariadb-install-db >/dev/null 2>&1; then
+            mariadb-install-db --user=mysql --datadir=/var/lib/mysql >/dev/null
+        else
+            mysql_install_db --user=mysql --datadir=/var/lib/mysql >/dev/null
+        fi
+    fi
+
+    mysqld_safe --skip-syslog &
+fi
 
 # ------------------------------------------------------------------------------
 # 04. Ожидание готовности.
@@ -68,6 +65,14 @@ done
 DB_USER_SQL=$(sql_escape "$DB_USER")
 DB_PASS_SQL=$(sql_escape "$DB_PASSWORD")
 DB_NAME_SQL=$(sql_escape "$DB_NAME")
+
+# Native: root через unix_socket; пустой root@127.0.0.1 на публичном 3306 не создаём.
+ROOT_GRANT_SQL=""
+if [ "${MB_NATIVE:-0}" != "1" ]; then
+    ROOT_GRANT_SQL="CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';
+ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY '';
+GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;"
+fi
 
 mysql -uroot <<SQL || true
 -- Очистка анонимных пользователей во избежание конфликтов прав
@@ -97,10 +102,8 @@ ALTER USER '${DB_USER_SQL}'@'127.0.0.1' IDENTIFIED BY '${DB_PASS_SQL}';
 GRANT ALL PRIVILEGES ON ${DB_NAME_SQL}.* TO '${DB_USER_SQL}'@'127.0.0.1';
 REVOKE FILE ON *.* FROM '${DB_USER_SQL}'@'127.0.0.1';
 
--- Root для локальных служебных проверок
-CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '';
-ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY '';
-GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;
+-- Root для локальных служебных проверок (только контейнер; native — unix_socket)
+${ROOT_GRANT_SQL}
 
 FLUSH PRIVILEGES;
 SQL
