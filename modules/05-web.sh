@@ -368,7 +368,7 @@ EOF
             err "acme.sh not found at $ACME_HOME - issue skipped"
         fi
     fi
-    pidof cron >/dev/null 2>&1 || cron
+    if [ "${MB_NATIVE:-0}" = "1" ]; then systemctl enable --now cron >/dev/null 2>&1 || true; else pidof cron >/dev/null 2>&1 || cron; fi
     crontab -l 2>/dev/null | grep -q 'acme.sh --cron' || \
         "$ACME_HOME/acme.sh" --install-cronjob --home "$ACME_HOME" >/dev/null 2>&1 || true
 fi
@@ -557,7 +557,7 @@ EOF
 # в rootfs образа и пересоздаётся при repull — guard идемпотентный, как у ACME.
 wp_cron_guard() {
     WPCLI core is-installed >/dev/null 2>&1 || return 0
-    pidof cron >/dev/null 2>&1 || cron
+    if [ "${MB_NATIVE:-0}" = "1" ]; then systemctl enable --now cron >/dev/null 2>&1 || true; else pidof cron >/dev/null 2>&1 || cron; fi
     crontab -l 2>/dev/null | grep -q 'wp cron event run' && return 0
     if (crontab -l 2>/dev/null; printf '%s\n' \
         "*/15 * * * * /usr/local/bin/wp --allow-root --path=${WP_DIR} cron event run --due-now >/dev/null 2>&1") | crontab -; then
