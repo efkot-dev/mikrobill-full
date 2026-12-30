@@ -156,6 +156,55 @@ bash undeploy.sh --yes        # без вопросов, включая данн
 `undeploy.sh` удаляет только проектное; системные пакеты, `daemon.json`, swap, чужие
 nft-таблицы и jail не трогает.
 
+## Debian 13 без Docker (native)
+
+Третий способ установки: всё живёт прямо в системе под systemd, без Docker.
+Данные — в том же каталоге `/mikrobill-data`, что и в Docker-варианте.
+
+**Требования:** чистый Debian 13 (trixie), amd64, root, интернет при первой установке,
+порты 80/443/7402/3306 свободны. Docker-вариант на этом же хосте должен быть удалён
+(`undeploy.sh --keep-data`), и наоборот.
+
+### Установка
+
+    curl -fsSL -o deploy-native.sh https://raw.githubusercontent.com/efkot-dev/mikrobill-full/refs/heads/main/deploy-native.sh
+    bash deploy-native.sh
+
+Скрипт спросит канал (stable/beta), домен, WordPress, логин/пароль админа — как в
+Docker-варианте. Повторный запуск вопросов не задаёт и данные не трогает.
+Первый запуск занимает несколько минут (скачивается MikroBILL и, при выборе, WordPress).
+
+Что ставится: apache2, MariaDB, PHP 8.4 с модулями (всё из штатных репозиториев Debian),
+.NET 6 runtime, WP-CLI, nftables rate-limit и fail2ban (те же правила, что в Docker-варианте).
+
+### Управление
+
+    systemctl status mikrobill          # ядро биллинга
+    journalctl -u mikrobill -f          # его лог
+    systemctl restart mikrobill         # рестарт ядра (GUI биллинга делает это сам)
+    systemctl restart mikrobill-setup   # повторить настройку (ACME-retry и т.п.)
+
+Данные: `/mikrobill-data` (mysql/ web/ data/ secrets/ acme/ cert/).
+Логи Apache: `/var/log/apache2/`, MySQL: `/mikrobill-data/mysql/*.err`,
+лог установки: `/mikrobill-data/setup.log`.
+
+### Обновление и удаление
+
+Обновление обвязки — скачать новый `deploy-native.sh` и запустить снова
+(модули перекачиваются, данные живут). Сам биллинг и WordPress обновляются
+своими средствами, как в Docker-варианте.
+
+    bash undeploy-native.sh --keep-data   # удалить установку, данные оставить
+    bash undeploy-native.sh --yes         # удалить всё без вопросов
+
+Пакеты и чужие конфиги не удаляются.
+
+### Переход с Docker-варианта
+
+На том же хосте: `undeploy.sh --keep-data`, затем `deploy-native.sh` — данные
+подхватятся (MariaDB обновится с 10.11 до 11.8 автоматически). Обратный переход
+(native → Docker) не поддерживается: даунгрейд MariaDB невозможен.
+
 ## Данные (одна папка `/mikrobill-data`)
 
 ```text

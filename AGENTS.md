@@ -30,9 +30,11 @@
 Репо — не сам биллинг, а **обвязка**: образ + оркестратор старта + генератор RouterOS-скриптов
 + deploy/undeploy для Debian VPS + ручные релизы обвязки.
 
-Два канонических таргета:
+Три канонических таргета:
 - **RouterOS 7** (`/container`, не Docker Engine): veth/bridge, внешний entrypoint на диске.
 - **Debian 13 VPS** (Docker Engine): `docker run --network host`, `deploy.sh`/`undeploy.sh`.
+- **Debian 13 native** (без Docker, systemd): `deploy-native.sh`/`undeploy-native.sh`,
+  модули 00/03/04/06/05 на хосте через `MB_NATIVE=1`, оркестратор `native-setup.sh` (§10b).
 
 Внутри образа: Ubuntu 24.04, MariaDB 10.11, Apache 2.4 + PHP 8.4 (Sury), .NET 6 ASP.NET Core,
 WP-CLI 2.12.0 (sha256-пин), cron, HEALTHCHECK (80+7402), модули старта.
@@ -76,6 +78,9 @@ WP-CLI 2.12.0 (sha256-пин), cron, HEALTHCHECK (80+7402), модули ста�
 ├── entrypoint.sh              # ОРКЕСТРАТОР: только грузит модули (каталог из образа)
 ├── deploy.sh                  # VPS Debian 13: пакеты/daemon.json/run/nft/fail2ban/TZ/MB_LOCALE/ИТОГО
 ├── undeploy.sh                # VPS: удалить только проектное (--yes, --keep-data)
+├── deploy-native.sh           # Debian 13 без Docker: пакеты/dotnet/wp-cli/binds+fstab/units/nft/fail2ban
+├── undeploy-native.sh         # native: удалить только проектное (--yes, --keep-data)
+├── native-setup.sh            # native-оркестратор: source 00,03,04,06,05 (без 01/02/07)
 ├── modules/                   # ШАГИ СТАРТА, копируются в /opt/mikrobill-modules
 │   ├── 00-common.sh           #   пути, env-дефолты, is_mounted/bind_dir/sql_escape, автодетект сети, wait_for_network, локаль MB_LOCALE (блок 08)
 │   ├── 01-system-shims.sh     #   фейковые systemctl/busctl/dbus-send (без systemd)
@@ -249,6 +254,8 @@ wait_for_network в 06).
 - Цикл хотфикса: правка в репо → поднять VERSION → запечь образом (ручной workflow) →
   дождаться push → на устройстве скачать ОБНОВЛЁННЫЙ deploy.sh (VPS) / uninstall+setup
   (RouterOS). Образ несёт правки entrypoint/модулей, deploy-скрипт — правки хоста. Нужны ОБА.
+  Native: образ не нужен — новый deploy-native.sh + повторный запуск (модули re-fetch с
+  RAW main); версия native-обвязки = `NATIVE_VERSION` в deploy-native.sh.
 
 ---
 
@@ -318,6 +325,54 @@ wait_for_network в 06).
 
 ---
 
+## 10b. Native-развёртывание (Debian 13, без Docker)
+
+Третий таргет: те же данные `/mikrobill-data`, те же модули, контейнерную специфику
+заменяет systemd. Взаимоисключающий с Docker-таргетом на одном хосте (порты/данные):
+deploy.sh отказывает при наличии `mikrobill.service`, deploy-native.sh — при живом
+контейнере `mikrobill`.
+
+- **Пакеты штатные trixie**: PHP 8.4 (Sury НЕ нужен), MariaDB 11.8 (в образе 10.11 —
+  LTS, совместимость проверять эмпирически), apache2, cron, nftables, fail2ban.
+  .NET 6 — тем же `dotnet-install.sh` (НЕ пакетами MS: у них зависимость libicu52–74,
+  в trixie libicu76). WP-CLI — тот же sha256-пин. Локали ru_RU/en_US — `locale-gen`.
+- **Модули на хосте** `/opt/mikrobill-modules` (образа нет), качаются с RAW main при
+  каждом deploy-native.sh; обновление модулей = повторный deploy-native.sh.
+  Оркестратор `native-setup.sh` → `/opt/mikrobill-native-setup.sh`: source `00,03,04,06,05`
+  (порядок как в entrypoint: 06 ДО 05). НЕ используются: 01 (shims не нужны — настоящий
+  systemd), 02 (binds делает deploy + fstab), 07 (супервизор заменяет юнит).
+- `MB_NATIVE=1` гейты в модулях: 04 — конфиг drop-in `99-mikrobill.cnf` и init datadir
+  делает deploy, демон владеет systemd, root локально через unix_socket (пустой
+  root@127.0.0.1 НЕ создаётся); 05 — cron через `systemctl enable --now cron`.
+  Остальные модули без правок. Smoke CI по-прежнему ждёт 8 модулей.
+- **Данные**: те же bind `/mikrobill-data/{mysql,web,data,acme,cert}` → системные пути,
+  но с записью в fstab (маркер `# mikrobill-native binds`) + drop-ins
+  `RequiresMountsFor` для mariadb/apache2. Тюнинг PHP/Apache — только drop-in файлами
+  (`99-mikrobill.ini`, `conf-available/mikrobill*.conf`), системные конфиги не sed-им
+  (кроме штатных правок 05: IncludeOptional, Listen 443).
+- **Юниты**: `mikrobill.service` = `dotnet /var/MikroBILL/bin/MikroBILL.dll /SERVER`,
+  `Restart=always RestartSec=5 KillSignal=SIGTERM TimeoutStopSec=60` — семантика 07;
+  `ConditionPathExists` на MikroBILL.dll; env `LANG/TZ` из `/etc/mikrobill/runtime.env`.
+  GUI биллинга вызывает настоящий `systemctl restart/stop/start mikrobill` — попадает
+  в наш юнит (явный stop systemd не перезапускает). `mikrobill-setup.service` — oneshot
+  при каждой загрузке (ACME-retry, WP-tune, маркеры §6 те же), `Restart=on-failure`.
+  Юниты пишутся ДО первого setup: установщик биллинга вызывает systemctl — должен
+  попадать в наши юниты (поведение установщика под настоящим systemd — эмпирически).
+- **fail2ban/nft**: таблица `inet mikrobill` и filter идентичны Docker-таргету;
+  logpath нативные: web — `/var/log/apache2/*access.log` (проброс tail не нужен),
+  mysql — `/mikrobill-data/mysql/*.err` (`log_error` в datadir задан drop-in).
+  TZ = TZ хоста по определению. Валидация банов — как §10, эмпирически.
+- **Маркер параметров**: `/mikrobill-data/native.env` (600, shell-формат %q, как
+  deploy.env); повторный deploy без вопросов. Паспорт `/opt/mikrobill-build-info`
+  (mode=native) генерирует deploy.
+- **Миграция**: docker→native на тех же данных — ок (10.11→11.8, upgrade через
+  debian-start); native→docker — НЕЛЬЗЯ (даунгрейд MariaDB не поддерживается).
+- **Грабли native**: .NET 6 + libicu76 — probing до «версия сборки+30» покрывает 76,
+  страховка `CLR_ICU_VERSION_OVERRIDE=76` в runtime.env; установщик может создать свой
+  юнит — сверить `systemctl cat mikrobill` после install; bind поверх живого datadir —
+  mariadb останавливать ДО bind (deploy это делает); apparmor-профиль mariadb (если
+  enforced) с bind-datadir — проверить.
+
 ## 11. Правила shell (критично)
 
 - Модули **source-ятся**, не исполняются. `exit` в модуле = смерть entrypoint.
@@ -335,13 +390,20 @@ wait_for_network в 06).
   отсутствовать — пустой вывод ≠ «нет листенера».
 - В новых хостовых скриптах — никаких cron/демонов/watcher'ов; один entrypoint-супервизор.
   Cron внутри контейнера — осознанное исключение (§10), не плодить новое.
+  Native-таргет (§10b) — второе осознанное исключение: systemd-юниты
+  (mikrobill/mikrobill-setup) и системные apache2/mariadb/cron обязательны,
+  cron-записи только через гейт `MB_NATIVE` в 05, своих watcher'ов не плодить.
 
 ---
 
 ## 12. Что не ломать
 
 - Модули — только образ; оркестратор на диске — только RouterOS. На VPS внешнюю копию
-  entrypoint не класть.
+  entrypoint не класть. Native (§10b): модули на хосте `/opt/mikrobill-modules` —
+  единственное исключение, entrypoint.sh там не используется вообще.
+- Native: не убирать гейты `MB_NATIVE` в 04/05; имена юнитов `mikrobill.service` /
+  `mikrobill-setup.service` (на них завязан GUI биллинга); маркер fstab
+  `# mikrobill-native binds`; взаимное исключение deploy.sh ↔ deploy-native.sh.
 - Домены — только env; файла domains.conf нет.
 - Каталог данных и все пути — `/mikrobill-data`, имя держать везде (скрипты, jail, README).
   БД/пути WordPress не менять.
