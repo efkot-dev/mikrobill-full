@@ -88,6 +88,8 @@ function buildSetup(c){
   L.push(':local disk "'+c.disk+'"');
   L.push(':local baseDir "'+c.disk+'/'+c.folder+'"');
   L.push(':local containerName "'+c.name+'"');
+  L.push(':local globalLayerDir ($disk . "/layers")');
+  L.push(':local globalTmpDir ($disk . "/pull")');
   L.push(':local containerIP "'+c.ip+'"');
   L.push(':local containerMask "'+c.mask+'"');
   L.push(':local containerGW "'+c.gw+'"');
@@ -125,13 +127,19 @@ function buildSetup(c){
   L.push('  :set problems ($problems + 1)');
   L.push('} else={ :log info ("ok: storage " . $disk . " present") }');
   L.push(':local freeB 0');
+  L.push(':local freeSrc $disk');
   L.push(':do { :set freeB [/disk/get [find where mount-point=$disk] free] } on-error={}');
-  L.push(':if ($freeB = 0) do={ :do { :set freeB [/system/resource/get free-hdd-space] } on-error={} }');
+  L.push(':if ($freeB = 0) do={ :do { :set freeB [/system/resource/get free-hdd-space]; :set freeSrc "internal flash" } on-error={} }');
   var needB=c.wpen?2147483648:1073741824, needGB=c.wpen?'2 GB':'1 GB';
-  L.push(':if ($freeB > 0 and $freeB < '+needB+') do={');
-  L.push('  :log warning (" ! Only " . ($freeB / 1048576) . " MB free - need '+needGB+'+")');
+  L.push(':if ($freeB = 0) do={');
+  L.push('  :log warning (" ! Cannot read free space of " . $disk . " - need '+needGB+'+ free (check /disk/print)")');
   L.push('  :set problems ($problems + 1)');
-  L.push('} else={ :if ($freeB > 0) do={ :log info ("ok: " . ($freeB / 1048576) . " MB free") } }');
+  L.push('} else={');
+  L.push('  :if ($freeB < '+needB+') do={');
+  L.push('    :log warning (" ! Only " . ($freeB / 1048576) . " MB free on " . $freeSrc . " - need '+needGB+'+")');
+  L.push('    :set problems ($problems + 1)');
+  L.push('  } else={ :log info ("ok: " . ($freeB / 1048576) . " MB free on " . $freeSrc) }');
+  L.push('}');
   if(c.useBridge){
     L.push(':if ([:len [/interface/bridge/find where name=$bridgeName]] = 0) do={');
     L.push('  :log warning (" ! Bridge " . $bridgeName . " not found. Check /interface/print")');
@@ -197,6 +205,32 @@ function buildSetup(c){
   L.push('}');
   L.push(':do { /tool/fetch url=$entrypointUrl dst-path=($baseDir . "/entrypoint.sh") mode=https } on-error={');
   L.push('  :error "failed to download entrypoint.sh - check internet/DNS"');
+  L.push('}');
+  L.push('# --- Engine storage: pull/extract on the install disk (internal flash is small) ---');
+  L.push('# layer-dir/tmpdir are GLOBAL (/container/config), shared by all containers on this router.');
+  L.push('# Layers are content-addressed -> sharing deduplicates, no per-container copies.');
+  L.push('# memory-max/swap-max are NOT touched here: limits are per-container, not global.');
+  L.push(':do { /file/add name=$globalLayerDir type=directory } on-error={}');
+  L.push(':do { /file/add name=$globalTmpDir type=directory } on-error={}');
+  L.push(':local curLayer ""');
+  L.push(':local curTmp ""');
+  L.push(':do { :set curLayer [:tostr [/container/config/get layer-dir]] } on-error={}');
+  L.push(':do { :set curTmp [:tostr [/container/config/get tmpdir]] } on-error={}');
+  L.push(':local otherContainers [:len [/container/find where name!=$containerName]]');
+  L.push('# tmpdir is transient (used only while an image is pulled) - always safe to move');
+  L.push(':if ($curTmp != $globalTmpDir) do={');
+  L.push('  :do { /container/config/set tmpdir=$globalTmpDir; :log info ("ok: container tmpdir -> " . $globalTmpDir) } on-error={ :log warning " ! cannot set /container/config tmpdir" }');
+  L.push('} else={ :log info ("ok: container tmpdir already " . $globalTmpDir) }');
+  L.push('# layer-dir is persistent - do not steal it from another app when other containers exist');
+  L.push(':if ($curLayer = $globalLayerDir) do={');
+  L.push('  :log info ("ok: container layer-dir already " . $globalLayerDir)');
+  L.push('} else={');
+  L.push('  :if ([:typeof $curLayer] != "str" or $curLayer = "" or $otherContainers = 0) do={');
+  L.push('    :do { /container/config/set layer-dir=$globalLayerDir; :log info ("ok: container layer-dir -> " . $globalLayerDir) } on-error={ :log warning " ! cannot set /container/config layer-dir" }');
+  L.push('  } else={');
+  L.push('    :log warning (" ! layer-dir=" . $curLayer . " belongs to another app (" . $otherContainers . " container(s)) - keeping it")');
+  L.push('    :log info "   layers are shared; if that dir sits on internal flash, move it to the install disk by hand"');
+  L.push('  }');
   L.push('}');
   L.push('# Network');
   L.push(':do { /interface/veth/add name=$vethName address=("$containerIP/" . $containerMask) gateway=$containerGW } on-error={ :log info " ! veth exists, reusing" }');
@@ -266,6 +300,8 @@ function buildUninst(c){
   L.push('}');
   L.push(':do { /file/remove [find where name=($baseDir . "/container")] } on-error={}');
   L.push(':log info ("Uninstall complete - data kept in " . $baseDir)');
+  L.push('# Global engine storage (/container/config layer-dir/tmpdir, <disk>/layers, <disk>/pull)');
+  L.push('# is shared with other containers - intentionally left untouched.');
   L.push('# Wipe data IRREVERSIBLY - run by hand only: /file/remove [find where name=$baseDir]');
   return L.join('\n');
 }
@@ -285,6 +321,12 @@ function buildDiag(c){
   L.push(':local hasCont false');
   L.push(':do { :if ([:len [/system/package/find where name~"container"]] > 0) do={ :set hasCont true } } on-error={}');
   L.push(':if (!$hasCont) do={ :log warning " ! container package not installed"; :set problems ($problems + 1) } else={ :log info "ok: container package" }');
+  L.push(':local curLayer ""');
+  L.push(':local curTmp ""');
+  L.push(':do { :set curLayer [:tostr [/container/config/get layer-dir]] } on-error={}');
+  L.push(':do { :set curTmp [:tostr [/container/config/get tmpdir]] } on-error={}');
+  L.push(':if ($curLayer = "") do={ :log warning " ! container layer-dir not set - layers would land on internal flash (setup.rsc sets it)" } else={ :log info ("container layer-dir: " . $curLayer) }');
+  L.push(':if ($curTmp = "") do={ :log warning " ! container tmpdir not set - image pull would use internal flash (setup.rsc sets it)" } else={ :log info ("container tmpdir: " . $curTmp) }');
   L.push(':local dmC false; :local dmF false');
   L.push(':do { :set dmC [/system/device-mode/get container] } on-error={}');
   L.push(':do { :set dmF [/system/device-mode/get fetch] } on-error={}');
@@ -301,11 +343,13 @@ function buildDiag(c){
   L.push(':if ([:len [/file/find where name=$disk]] = 0) do={ :log warning (" ! storage " . $disk . " not found"); :set problems ($problems + 1) } else={ :log info ("ok: storage " . $disk . " present") }');
   L.push(':local freeB 0');
   L.push(':do { :set freeB [/disk/get [find where mount-point=$disk] free] } on-error={}');
-  L.push(':if ($freeB > 0) do={ :log info ("ok: " . ($freeB / 1048576) . " MB free on " . $disk) } else={ :log warning (" ! cannot read free space of " . $disk); :set problems ($problems + 1) }');
-  if(c.useBridge){
-    L.push(':if ([:len [/interface/bridge/find where name="'+c.bridge+'"]] = 0) do={ :log warning " ! bridge '+c.bridge+' not found"; :set problems ($problems + 1) } else={ :log info "ok: bridge '+c.bridge+' present" }');
+  var needB=c.wpen?2147483648:1073741824, needGB=c.wpen?'2 GB':'1 GB';
+  L.push(':if ($freeB = 0) do={ :log warning (" ! cannot read free space of " . $disk); :set problems ($problems + 1) } else={');
+  L.push('  :if ($freeB < '+needB+') do={ :log warning (" ! only " . ($freeB / 1048576) . " MB free on " . $disk . " - need '+needGB+'+"); :set problems ($problems + 1) } else={ :log info ("ok: " . ($freeB / 1048576) . " MB free on " . $disk) }');
+  L.push('}');  if(c.useBridge){
+  L.push(':if ([:len [/interface/bridge/find where name="'+c.bridge+'"]] = 0) do={ :log warning " ! bridge '+c.bridge+' not found"; :set problems ($problems + 1) } else={ :log info "ok: bridge '+c.bridge+' present" }');
   } else {
-    L.push(':log info "ok: routed veth mode - no bridge required"');
+  L.push(':log info "ok: routed veth mode - no bridge required"');
   }
   L.push(':local already [:len [/container/find]]');
   L.push(':if ($already > 0) do={ :log info ("Containers already on this router: " . $already) }');
