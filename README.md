@@ -1,4 +1,4 @@
-# MikroBILL в одном Docker-контейнере: MikroTik RouterOS 7 и Debian VPS
+# MikroBILL в одном Docker-контейнере: MikroTik RouterOS 7 или Debian
 
 Внутри образа: MariaDB, Apache 2.4 + PHP 8.4, .NET 6, WP-CLI, cron, HEALTHCHECK.
 **Дистрибутивов в образе нет** — образ лёгкий (~200 МБ), сам MikroBILL и WordPress
@@ -8,12 +8,12 @@
 Три канонических варианта развёртывания:
 - **RouterOS 7** (`/container`): оркестратор старта — внешний `entrypoint.sh` на диске
   роутера (правится без пересборки образа), генератор `setup.rsc`/`uninstall.rsc`/`check.rsc`.
-- **Debian 13 VPS** (Docker Engine): `docker run --network host`, скрипты `deploy.sh` /
+- **Debian 13** (Docker Engine): `docker run --network host`, скрипты `deploy.sh` /
   `undeploy.sh` (фаервол, fail2ban, TZ, health). Логика старта — entrypoint из образа.
 - **Debian 13 native** (без Docker, systemd): `deploy-native.sh`/`undeploy-native.sh`,
   модули на хосте через `MB_NATIVE=1`.
 
-Архитектура: только **x86/amd64** (x86-роутер, CHR или x86 VPS). ARM не поддерживается.
+Архитектура: только **x86/amd64** (x86-роутер, CHR или x86 VPS). ARM в режиме теста.
 
 > **Первому старту нужен интернет:** `mikro-bill.com` (дистрибутив биллинга; его
 > установщик заодно ставит acme.sh), `wordpress.org` (если включён WP). Загрузки идут
@@ -87,7 +87,7 @@ gist от имени bot-аккаунта (токен со scope только `g
 
 **Способ B — bootstrap через Gist (одной командой):**
 1. В конфигураторе сгенерируйте скрипты и нажмите «Опубликовать в Gist».
-2. Скопируйте появившуюся команду (3 строки: `/tool/fetch` + `/import` + `/file/remove`).
+2. Скопируйте появившуюся команду.
 3. Вставьте её в терминал роутера — скрипты появятся в System -> Scripts,
    далее `/system/script/run mikrobill-setup`.
 4. После успешной установки нажмите «Удалить Gist» — скрипты на роутере продолжат
