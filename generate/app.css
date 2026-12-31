@@ -1,0 +1,62 @@
+
+:root{--bg:#0f172a;--panel:#1e293b;--line:#334155;--tx:#e2e8f0;--mut:#94a3b8;--ok:#86efac;--ac:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,sans-serif}
+.wrap{max-width:1020px;margin:0 auto;padding:20px}
+h1{font-size:21px;margin:6px 0 2px}
+.sub{color:var(--mut);margin:0 0 16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}
+input,select{background:#0b1220;border:1px solid var(--line);color:var(--tx);padding:8px;border-radius:6px;font:13px monospace}
+input[type=checkbox]{width:auto}
+.chk{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--tx)}
+.grid .chk,.grid3 .chk{align-self:end;padding-bottom:8px}
+.fblock{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.fbtitle{font-size:11px;font-weight:700;color:var(--mut);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+button{background:var(--ac);border:0;color:#fff;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:13px}
+button.sec{background:var(--line)}
+pre{background:#020617;border:1px solid var(--line);border-radius:8px;padding:12px;color:var(--ok);font:12px/1.4 monospace;white-space:pre-wrap;max-height:420px;overflow:auto}
+pre.collapsed{max-height:200px}
+.err{background:#450a0a;border:1px solid #b91c1c;border-radius:8px;padding:10px;margin:10px 0;color:#fecaca;white-space:pre-wrap}
+.hint{font-size:12px;color:var(--mut)}
+.cmd{background:#020617;border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0 0;color:var(--tx);font:12px/1.5 monospace;white-space:pre-wrap}
+.lang{float:right}
+h2{font-size:15px;margin:0 0 8px}
+@media(max-width:760px){.grid,.grid3{grid-template-columns:1fr}}
+
+/* ===== wizard ===== */
+.steps{display:flex;gap:8px;margin:14px 0 18px}
+.steps .st{flex:1;text-align:center;padding:8px 4px;border:1px solid #2a3344;border-radius:8px;color:#7f8ea3;font-size:13px}
+.steps .st.on{border-color:#3b82f6;color:#dbe7ff;background:#0f1a2e}
+.tcards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+.tcard{border:1px solid #2a3344;border-radius:10px;padding:14px;cursor:pointer}
+.tcard:hover{border-color:#3b82f6}
+.tcard.sel{border-color:#3b82f6;background:#0f1a2e}
+.tcard h3{margin:0 0 6px}
+.tcard p{margin:0;color:#8b9bb4;font-size:13px}
+.nav{display:flex;justify-content:space-between;margin-top:18px}
+.tabs{display:flex;gap:8px;margin:12px 0}
+.tabs button{background:#131c2c;border:1px solid #2a3344;color:#c7d4e8;padding:7px 14px;border-radius:8px;cursor:pointer}
+.tabs button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.files{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.files button{background:#0f1a2e;border:1px solid #2a3344;color:#9fb2cc;padding:6px 10px;border-radius:7px;cursor:pointer}
+.files button.on{border-color:#3b82f6;color:#fff}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid #2a3344;color:#8b9bb4}
+.passrow{display:flex;gap:8px;align-items:center}
+.passrow input{flex:1}
+@media(max-width:760px){.tcards{grid-template-columns:1fr}}
+
+/* ===== BLOCK 30: скроллбары в стиле темы ===== */
+html{scrollbar-width:thin;scrollbar-color:#2b3a55 #0b1220}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:#0b1220;border-radius:8px}
+::-webkit-scrollbar-thumb{background:#2b3a55;border-radius:8px;border:3px solid #0b1220}
+::-webkit-scrollbar-thumb:hover{background:#3b82f6}
+pre{scrollbar-width:thin;scrollbar-color:#3b82f6 #020617}
+pre::-webkit-scrollbar{width:10px;height:10px}
+pre::-webkit-scrollbar-track{background:#020617;border-radius:6px}
+pre::-webkit-scrollbar-thumb{background:#24344f;border-radius:6px;border:2px solid #020617}
+pre::-webkit-scrollbar-thumb:hover{background:#3b82f6}

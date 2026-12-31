@@ -36,6 +36,10 @@
 - **Debian 13 native** (без Docker, systemd): `deploy-native.sh`/`undeploy-native.sh`,
   модули 00/03/04/06/05 на хосте через `MB_NATIVE=1`, оркестратор `native-setup.sh` (§10b).
 
+Генератор установки — `generate/` (GitHub Pages): автономный HTML, работает с диска,
+три шага (таргет → параметры → код/файлы/Gist), генерирует `.rsc` и самодостаточный
+`mb-setup.sh` (все параметры внутри, §15).
+
 Внутри образа: Ubuntu 24.04, MariaDB 10.11, Apache 2.4 + PHP 8.4 (Sury), .NET 6 ASP.NET Core,
 WP-CLI 2.12.0 (sha256-пин), cron, HEALTHCHECK (80+7402), модули старта.
 **Дистрибутивов в образе НЕТ** (онлайн-режим с 2026-12-05): образ ~200 МБ.
@@ -90,10 +94,17 @@ WP-CLI 2.12.0 (sha256-пин), cron, HEALTHCHECK (80+7402), модули ста�
 │   ├── 05-web.sh              #   Apache + ACME (env-mode) + WP из сети (только first install) + cron
 │   ├── 06-mikrobill-install.sh#   скачивание дистрибутива + silent install / repair; WEB_URL из env
 │   └── 07-mikrobill-supervisor.sh # супервизор PID1 + 02b: tail-проброс логов Apache на mount
-├── index.html                 # КОНФИГУРАТОР (GitHub Pages), vanilla JS, ru/en; BLOCK 15 = setup с re-run guard
+├── generate/                  # КОНФИГУРАТОР (GitHub Pages), автономный, работает с диска
+│   ├── index.html             #   3 шага: таргет → параметры → код/файлы/Gist; встроенные тела скриптов
+│   ├── app.css
+│   ├── app-common.js          #   i18n, состояние, пароли, DNS, gist, навигация
+│   ├── app-ros.js             #   генераторы setup/uninstall/check.rsc (CRLF)
+│   ├── app-debian.js          #   генерация mb-setup.sh (docker/native, меню живой установки)
+│   └── check.js               #   CI-проверка: node --check, sync встроенных тел, bash -n
 └── .github/workflows/
     ├── build.yml              # ручной dispatch: version X.Y.Z → build → Docker Hub + Release
-    └── static.yml             # публикация Pages (конфигуратор)
+    ├── static.yml             # публикация Pages (конфигуратор)
+    └── generator-check.yml    # проверка генератора: node --check, sync тел, bash -n
 ```
 
 Ветки: `main`, `add-beta` (историческая). Теги релизов: `v<X.Y.Z>` (версия обвязки).
@@ -104,7 +115,7 @@ WP-CLI 2.12.0 (sha256-пин), cron, HEALTHCHECK (80+7402), модули ста�
 ## 3. Как работает на роутере
 
 ```
-index.html (Pages, всё считается в браузере) → setup/uninstall/check.rsc (+ bootstrap через Gist)
+generate/index.html (Pages, всё считается в браузере) → setup/uninstall/check.rsc (+ bootstrap.rsc через Gist)
    ↓ /import
 RouterOS 7: veth → bridge (или routed) · /container/mounts src=<disk>/mikrobill dst=/mikrobill-data
    /container/envs (MB_VERSION, ENABLE_WP, MB_DOMAIN, MB_LK_PREFIX, WEB_URL, ...)
@@ -261,7 +272,7 @@ wait_for_network в 06).
 
 ## 9. Re-run guard и идемпотентность деплоя
 
-- **setup.rsc (BLOCK 15 в index.html):** повторный запуск на живом/частично развернутом
+- **setup.rsc (BLOCK 21 в generate/app-ros.js):** повторный запуск на живом/частично развернутом
   окружении обрывается со списком артефактов ДО любых изменений (включая перезапись
   entrypoint.sh). Переустановка: uninstall.rsc (данные сохраняются) → setup.rsc.
 - **deploy.sh (VPS):** идемпотентен, повторный запуск безопасен и не задаёт вопросов.
@@ -411,7 +422,9 @@ deploy.sh отказывает при наличии `mikrobill.service`, deploy
   repull, данные на mount живут.
 - Smoke CI ждёт ровно 8 модулей `.sh` — не добавлять/удалять без правки workflow.
 - `.dockerignore` allowlist: deploy/undeploy/доки в образ не попадают — не ломать allowlist.
-- index.html: экспорт всегда CRLF; gist-токен только scope `gist`; DNS-проверка обязательна.
+- generate/index.html: `.rsc` — CRLF, `.sh` — LF; gist-токен только scope `gist`; DNS-проверка
+  обязательна (DoH; в офлайне — явный чекбокс «пропустить»). Встроенные тела скриптов должны
+  совпадать с файлами репо — проверяет CI `generator-check`.
 - Не трогать чужие nft-таблицы/ruleset, чужие jail (`[DEFAULT]` не писать), системные
   пакеты/сервисы/swap/daemon.json при откате.
 - 05: тела WP-функций inline, меню идемпотентно — не урезать.
@@ -449,3 +462,18 @@ deploy.sh отказывает при наличии `mikrobill.service`, deploy
 
 ---
 
+## 15. Генератор установки (generate/)
+
+- **Автономный HTML**: открывается с диска (`file://`), внешних запросов нет, кроме Gist по кнопке.
+- **Три шага**: таргет (RouterOS 7 / Debian 13 + Docker / Debian 13 native) → параметры → результат.
+- **RouterOS**: `buildSetup`/`buildUninst`/`buildDiag` в `app-ros.js` → `setup.rsc`/`uninstall.rsc`/
+  `check.rsc`, экспорт CRLF.
+- **Debian**: `app-debian.js` собирает самодостаточный `mb-setup.sh`: конфиг-блок (все параметры
+  шага 2, пароли генерируются в браузере) + встроенные тела `deploy.sh`/`deploy-native.sh` и
+  `undeploy.sh`/`undeploy-native.sh` (для меню). Скрипт пишет `deploy.env`/`native.env` до запуска
+  тела, поэтому установка идёт без вопросов; при живой установке спрашивает «переустановить /
+  удалить / повысить Docker → native» (native → Docker запрещён).
+- **Gist**: ROS — 3 `.rsc` + `bootstrap.rsc` (PATCH); Debian — один `mb-setup.sh`. Токен только scope `gist`.
+- **EOL**: `.rsc` — CRLF, `.sh` — LF; не смешивать.
+- **Sync**: встроенные тела = файлы репо; `generate/check.js` в CI сверяет их побайтно.
+- **Pages**: `static.yml` публикует `generate/` как корень; старый корневой `index.html` удалён.

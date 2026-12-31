@@ -3,7 +3,7 @@ name: index page
 on:
   push:
     branches: [main]
-    paths: ["index.html"]
+    paths: ["generate/**"]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir -p dist && cp index.html dist/
+      - run: mkdir -p dist && cp -r generate/. dist/ && touch dist/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
