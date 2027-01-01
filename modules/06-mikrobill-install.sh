@@ -8,9 +8,10 @@
 # Блоки:
 # 01. Определение установленного канала.
 # 02. Проверка, нужна ли установка или восстановление.
-# 03. Подготовка установщика stable/beta.
+# 02b. Локальный zip-инсталлятор на mount: наличие = флаг (пере)установки.
+# 03. Подготовка установщика: валидный local zip или stable/beta с сети.
 # 04. Предварительное создание web-каталогов.
-# 05. Silent install.
+# 05. Silent install; zip потребляется (удаляется) после успеха.
 # 06. Копирование web-файлов и прав.
 # 07. Финальная проверка ядра.
 # ==============================================================================
@@ -39,29 +40,65 @@ if [ ! -f /var/MikroBILL/MikroBILL.xml ]; then
 fi
 
 # ------------------------------------------------------------------------------
+# 02b. Локальный zip-инсталлятор: MikroBILL*.zip в корне mount (WinBox ->
+#      <disk>/mikrobill/). Наличие валидного zip = флаг (пере)установки поверх
+#      живой БД; инсталлятор MikroBILL сам корректно переустанавливает своё.
+#      Валидация ДО распаковки: Installer/MikroBILL_Installer.exe +
+#      Installer/MikroBILL-Install.sh + MikroBILL.dll в корне (иначе это не
+#      наш инсталлятор и rm -rf INSTALL_DIR был бы опасен).
+#      Несколько zip -> самый свежий по mtime. Zip удаляется после успеха.
+# ------------------------------------------------------------------------------
+LOCAL_ZIP=""
+while IFS= read -r _mb_z; do
+    [ -n "$_mb_z" ] || continue
+    _mb_list=$(unzip -Z1 "$_mb_z" 2>/dev/null | tr 'A-Z' 'a-z' || true)
+    if printf '%s\n' "$_mb_list" | grep -qx 'installer/mikrobill_installer.exe' \
+       && printf '%s\n' "$_mb_list" | grep -qx 'installer/mikrobill-install.sh' \
+       && printf '%s\n' "$_mb_list" | grep -qx 'mikrobill.dll'; then
+        LOCAL_ZIP="$_mb_z"
+        break
+    fi
+    echo "WARN: skipping $_mb_z - not a MikroBILL installer archive"
+done <<EOF
+$(find /mikrobill-data -maxdepth 1 -type f -iname 'mikrobill*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)
+EOF
+if [ -n "$LOCAL_ZIP" ]; then
+    echo "Local installer zip: $LOCAL_ZIP - presence acts as (re)install trigger"
+    NEED_INSTALL=1
+fi
+
+# ------------------------------------------------------------------------------
 # 03. Подготовка установщика.
 # ------------------------------------------------------------------------------
 if [ "$NEED_INSTALL" = "1" ]; then
-    echo "Install/repair required. Selected MikroBILL version: $MB_VERSION"
-
-    wait_for_network "https://mikro-bill.com" || { echo "FATAL: Cannot reach mikro-bill.com"; exit 1; }
-
-    echo "Downloading MikroBILL ($MB_VERSION) from network..."
     mkdir -p "$INSTALL_DIR"
     rm -rf "$INSTALL_DIR"/*
 
-    if curl -fkSL --retry 3 --retry-delay 5 --retry-all-errors --max-time 600 \
-        -o /tmp/mikrobill.zip "https://mikro-bill.com/downloads/$MB_VERSION"; then
-        unzip -o /tmp/mikrobill.zip -d "$INSTALL_DIR"
-        rm -f /tmp/mikrobill.zip
+    if [ -n "$LOCAL_ZIP" ]; then
+        echo "Install/repair from LOCAL installer zip: $LOCAL_ZIP (network not required)"
+        MB_CHANNEL_NEXT="zip"
+        if ! unzip -o "$LOCAL_ZIP" -d "$INSTALL_DIR"; then
+            echo "FATAL: cannot unzip $LOCAL_ZIP (corrupt archive?)"
+            exit 1
+        fi
     else
-        echo "FATAL: Cannot download MikroBILL installer"
-        exit 1
+        echo "Install/repair required. Selected MikroBILL version: $MB_VERSION"
+        wait_for_network "https://mikro-bill.com" || { echo "FATAL: Cannot reach mikro-bill.com"; exit 1; }
+        echo "Downloading MikroBILL ($MB_VERSION) from network..."
+        MB_CHANNEL_NEXT="$MB_VERSION"
+        if curl -fkSL --retry 3 --retry-delay 5 --retry-all-errors --max-time 600 \
+            -o /tmp/mikrobill.zip "https://mikro-bill.com/downloads/$MB_VERSION"; then
+            unzip -o /tmp/mikrobill.zip -d "$INSTALL_DIR"
+            rm -f /tmp/mikrobill.zip
+        else
+            echo "FATAL: Cannot download MikroBILL installer"
+            exit 1
+        fi
     fi
 else
     echo "MikroBILL already installed (channel: $INSTALLED_CHANNEL)"
 
-    if [ "$INSTALLED_CHANNEL" != "unknown" ] && [ "$INSTALLED_CHANNEL" != "$MB_VERSION" ]; then
+    if [ "$INSTALLED_CHANNEL" != "unknown" ] && [ "$INSTALLED_CHANNEL" != "zip" ] && [ "$INSTALLED_CHANNEL" != "$MB_VERSION" ]; then
         echo "NOTE: MB_VERSION=$MB_VERSION differs from installed channel; channel applies only to a fresh install"
     fi
 fi
@@ -125,7 +162,12 @@ if [ "$NEED_INSTALL" = "1" ]; then
     echo "Silent install finished with rc=$INSTALL_RC"
 
     if [ -f /var/MikroBILL/bin/MikroBILL.dll ]; then
-        printf '%s' "$MB_VERSION" > /var/MikroBILL/mb_channel
+        printf '%s' "${MB_CHANNEL_NEXT:-$MB_VERSION}" > /var/MikroBILL/mb_channel
+        if [ -n "$LOCAL_ZIP" ]; then
+            rm -f "${WEB_DIR}/web.ver"   # web-файлы ЛК обновятся из нового дистрибутива (блок 06)
+            rm -f "$LOCAL_ZIP"
+            echo "Installer zip consumed and removed: $LOCAL_ZIP"
+        fi
     else
         echo "FATAL: MikroBILL silent install did not produce /var/MikroBILL/bin/MikroBILL.dll"
         exit 1
