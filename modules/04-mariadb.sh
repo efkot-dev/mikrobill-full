@@ -47,6 +47,7 @@ innodb_buffer_pool_size = 48M
 innodb_log_buffer_size = 8M
 innodb_log_file_size = 48M
 innodb_flush_method = O_DIRECT
+innodb_use_native_aio = 0
 key_buffer_size = 8M
 aria_pagecache_buffer_size = 8M
 max_connections = 25
@@ -60,6 +61,8 @@ read_buffer_size = 256K
 read_rnd_buffer_size = 512K
 thread_cache_size = 8
 LOWMEM_EOF
+        # RouterOS container: umask 000 -> file born 0666, MariaDB ignores world-writable configs.
+        chmod 644 /etc/mysql/mariadb.conf.d/99-mikrobill-lowmem.cnf
         echo "MariaDB: low-RAM profile applied (99-mikrobill-lowmem.cnf)"
     fi
 
