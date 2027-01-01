@@ -207,6 +207,13 @@ function buildSetup(c){
   L.push('  :log warning " ! write probe FAILED - check mount/permissions"');
   L.push('  :error "storage not writable"');
   L.push('}');
+  L.push('# Installer zip on disk root -> move into data dir (container sees /mikrobill-data/)');
+  L.push(':local zipRx ("^" . $disk . "/MikroBILL")');
+  L.push(':foreach z in=[/file/find where name~$zipRx name~"zip$"] do={');
+  L.push('  :local zn [/file/get $z name]');
+  L.push('  :local fn [:pick $zn ([:len $disk] + 1) [:len $zn]]');
+  L.push('  :do { /file/set $z name=($baseDir . "/" . $fn); :log info ("installer zip moved -> " . $baseDir . "/" . $fn) } on-error={ :log warning (" ! cannot move " . $zn) }');
+  L.push('}');
   L.push(':do { /tool/fetch url=$entrypointUrl dst-path=($baseDir . "/entrypoint.sh") mode=https } on-error={');
   L.push('  :error "failed to download entrypoint.sh - check internet/DNS"');
   L.push('}');
