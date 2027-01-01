@@ -34,7 +34,8 @@ ru:{
  bridge:'Имя bridge', ip:'IP контейнера', mask:'Маска',
  gw:'Шлюз (в routed-режиме — адрес роутера на veth)',
  whiteIp:'Белый IP (публичный адрес для NAT)',
- nat:'NAT: одно правило на белый IP (80, 443, 3306, 7402)', boot:'start-on-boot',
+ nat:'NAT: одно правило на белый IP (порты зависят от режима)', boot:'Автозапуск: boot-скрипт ждёт диск и стартует контейнер',
+ headless:'Headless: без веб-части (Apache/PHP выключены; админка — Windows-клиент, порт 7402; NAT 7402+3306)',
  db:'Пароль БД (пусто = автогенерация)', admin:'Пароль админа (пусто = автогенерация)',
  b5:'Версия MikroBILL', mver:'Канал обновления (MB_VERSION)',
  noteBeta:'Дистрибутивов в образе нет: выбранный канал (stable/beta) скачивается с mikro-bill.com при первом старте. Первый старт требует интернет; после установки рестарты работают без сети.',
@@ -81,7 +82,8 @@ en:{
  bridge:'Bridge name', ip:'Container IP', mask:'Mask',
  gw:'Gateway (routed mode: router address on the veth)',
  whiteIp:'White IP (public address for NAT)',
- nat:'NAT: one rule on the white IP (80, 443, 3306, 7402)', boot:'start-on-boot',
+ nat:'NAT: one rule on the white IP (ports depend on mode)', boot:'Autostart: boot script waits for the disk, then starts the container',
+ headless:'Headless: no web part (Apache/PHP off; admin via Windows client, port 7402; NAT 7402+3306 only)',
  db:'DB password (empty = auto-generate)', admin:'Admin password (empty = auto-generate)',
  b5:'MikroBILL version', mver:'Release channel (MB_VERSION)',
  noteBeta:'No distributions inside the image: the selected channel (stable/beta) is downloaded from mikro-bill.com on first start. First start needs internet; after install, restarts work offline.',
@@ -181,6 +183,7 @@ function copyTextRaw(txt){
 /* ===== BLOCK 20: DoH DNS check (browser-side) + generation gate ===== */
 var dnsVerified={};
 function dnsNames(c){
+  if(c.headless) return [];
   var d=(c.wpdomain||'').toLowerCase().replace(/^www\./,'');
   if(!isDomain(d)) return [];
   if(c.wpen){
