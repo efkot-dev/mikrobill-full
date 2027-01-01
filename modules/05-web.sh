@@ -11,9 +11,10 @@
 # Домены только из env (MB_DOMAIN/MB_LK_PREFIX). domains.conf и чтение SAN серта убраны.
 #
 # Принципы: source-ится; ошибки WP не роняют контейнер; оффлайн из образа;
-# Apache стартует ВСЕГДА (base-web ядра), ранние выходы его не гасят.
+# Apache стартует ВСЕГДА (base-web ядра), ранние выходы его не гасят; MB_WEB=0 — headless, веб выключен полностью.
 #
 # Блоки:
+# 00. Web = off
 # 01. Килл-свитч, пути, функции.
 # 02. Сеть / REQ_IP.
 # 03. Домены из env + выбор LK/WP/apex.
@@ -22,6 +23,26 @@
 # 06. Apache: стадия 2 (graceful), если серт появился в этом старте.
 # 07. WordPress: секреты/БД/install/upgrade/menu/urls/state.
 # ==============================================================================
+
+# MB_WEB=0: headless — веб-часть выключена полностью (Apache/PHP/cron не нужны).
+if [ "${MB_WEB:-1}" = "0" ]; then
+    echo "[web] MB_WEB=0 - headless mode, web stack disabled"
+    return 0 2>/dev/null || exit 0
+fi
+
+# Low-RAM: ужимаем prefork и PHP до старта Apache (ядро поднимет его через shim).
+if [ "${MB_LOW_RAM:-0}" = "1" ]; then
+    echo "[web] low-RAM profile: prefork 5 workers, php memory_limit 128M"
+    sed -i -E \
+        -e 's/^[[:space:]]*StartServers[[:space:]].*/    StartServers 1/' \
+        -e 's/^[[:space:]]*MinSpareServers[[:space:]].*/    MinSpareServers 1/' \
+        -e 's/^[[:space:]]*MaxSpareServers[[:space:]].*/    MaxSpareServers 2/' \
+        -e 's/^[[:space:]]*MaxRequestWorkers[[:space:]].*/    MaxRequestWorkers 5/' \
+        /etc/apache2/mods-available/mpm_prefork.conf
+    for _mb_ini in /etc/php/8.4/apache2/php.ini /etc/php/8.4/cli/php.ini; do
+        [ -f "$_mb_ini" ] && sed -i 's/^memory_limit = .*/memory_limit = 128M/' "$_mb_ini"
+    done
+fi
 
 # ------------------------------------------------------------------------------
 # 01. Килл-свитч, пути, функции.
