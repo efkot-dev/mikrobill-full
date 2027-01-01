@@ -36,6 +36,33 @@ else
         sed -i '/^\[mysqld\]/a max_allowed_packet = 64M'
     fi
 
+# Low-RAM drop-in (MB_LOW_RAM из 00-common): режем буферы под <= 1 GiB.
+# Идемпотентно: перезаписывается каждый boot; 10.11 сам ресайзит ib_logfile.
+    if [ "${MB_LOW_RAM:-0}" = "1" ]; then
+        cat > /etc/mysql/mariadb.conf.d/99-mikrobill-lowmem.cnf <<'LOWMEM_EOF'
+[mysqld]
+performance_schema = OFF
+max_allowed_packet = 16M
+innodb_buffer_pool_size = 48M
+innodb_log_buffer_size = 8M
+innodb_log_file_size = 48M
+innodb_flush_method = O_DIRECT
+key_buffer_size = 8M
+aria_pagecache_buffer_size = 8M
+max_connections = 25
+table_open_cache = 256
+table_definition_cache = 256
+tmp_table_size = 8M
+max_heap_table_size = 8M
+sort_buffer_size = 512K
+join_buffer_size = 256K
+read_buffer_size = 256K
+read_rnd_buffer_size = 512K
+thread_cache_size = 8
+LOWMEM_EOF
+        echo "MariaDB: low-RAM profile applied (99-mikrobill-lowmem.cnf)"
+    fi
+
     if [ ! -d /var/lib/mysql/mysql ]; then
         echo "Initializing MariaDB..."
         if command -v mariadb-install-db >/dev/null 2>&1; then
