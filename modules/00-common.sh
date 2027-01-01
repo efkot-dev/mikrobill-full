@@ -7,14 +7,15 @@
 # Этот файл подключается через source и не должен запускаться отдельно.
 #
 # Блоки:
-# 01. Общие каталоги.
-# 02. Переменные базы данных и администратора.
-# 03. Флаги управления процессом MikroBILL.
-# 04. Вспомогательные функции.
-# 05. Сеть контейнера.
-# 06. Проверка сети с ретраями.
+# 01. Общие каталоги
+# 02. Переменные базы данных и администратора
+# 03. Флаги управления процессом MikroBILL
+# 04. Вспомогательные функции
+# 05. Сеть контейнера
+# 06. Проверка сети с ретраями
 # 07. Паспорт сборки обвязки
 # 08. Локаль процессов. Данные в образе
+# 09. Автоопределение малой памяти
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -169,4 +170,37 @@ if locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | grep -qxF "$_mb_loc"; th
 else
     export LANG=C.UTF-8
     echo "WARN: MB_LOCALE='$MB_LOCALE' не сгенерирована в образе, fallback C.UTF-8"
+fi
+
+# ------------------------------------------------------------------------------
+# 09. Автоопределение малой памяти: effective = min(MemTotal, cgroup limit).
+#     RouterOS-контейнер видит хостовый /proc/meminfo; cgroup может быть "max".
+#     MB_LOW_RAM из env имеет приоритет (0/1), иначе порог <= 1 GiB.
+# ------------------------------------------------------------------------------
+_mb_mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)
+_mb_eff=$(( ${_mb_mem_kb:-0} * 1024 ))
+for _mb_cg in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+    if [ -r "$_mb_cg" ]; then
+        _mb_lim=$(cat "$_mb_cg" 2>/dev/null || true)
+        case "${_mb_lim:-}" in
+            ''|*[!0-9]*) : ;;
+            *) if [ "$_mb_lim" -lt "$_mb_eff" ]; then _mb_eff="$_mb_lim"; fi ;;
+        esac
+    fi
+done
+if [ -z "${MB_LOW_RAM:-}" ]; then
+    if [ "$_mb_eff" -gt 0 ] && [ "$_mb_eff" -le 1073741824 ]; then
+        MB_LOW_RAM=1
+    else
+        MB_LOW_RAM=0
+    fi
+fi
+export MB_LOW_RAM
+echo "Memory: effective=$(( _mb_eff / 1048576 )) MB, MB_LOW_RAM=$MB_LOW_RAM"
+if [ "$MB_LOW_RAM" = "1" ]; then
+    # .NET: workstation GC + потолок кучи 256M — ядро MikroBILL укладывается.
+    export DOTNET_gcServer=0
+    export DOTNET_gcConcurrent=0
+    export DOTNET_GCConserveMemory=5
+    export DOTNET_GCHeapHardLimit=0x10000000
 fi
