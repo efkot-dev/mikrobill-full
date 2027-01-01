@@ -133,10 +133,11 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # Healthcheck исполняют и Docker, и RouterOS >=7.22.
+# Проверяем только ядро (TCP 7402): web-часть вторична и может быть отключена (MB_WEB=0).
 # start-period 600s покрывает первый старт: скачивание MikroBILL (до 600s) + WP.
-# 7402 вниз при «systemctl stop mikrobill» — unhealthy честен.
+# «systemctl stop mikrobill» — unhealthy честен.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=3 \
-  CMD curl -fsS -o /dev/null http://127.0.0.1/ && timeout 5 bash -c '</dev/tcp/127.0.0.1/7402' || exit 1
+  CMD timeout 5 bash -c '</dev/tcp/127.0.0.1/7402' || exit 1
 
 EXPOSE 80 443 7402 3306
 
