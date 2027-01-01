@@ -42,6 +42,10 @@ fi
 # Apache / httpd
 # ------------------------------------------------------------------------------
 if echo "$ARGS" | grep -qiE 'apache|httpd'; then
+# Headless (MB_WEB=0): веб-часть выключена, apache не поднимаем ни при каких командах.
+    if [ "${MB_WEB:-1}" = "0" ]; then
+        exit 0
+    fi
     case "${1:-}" in
         start)
             "$APACHECTL" start >/dev/null 2>&1 || true
