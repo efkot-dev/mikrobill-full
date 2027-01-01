@@ -90,6 +90,7 @@
    <label><span data-i18n="whiteIp"></span><input id="whiteip" value=""></label>
    <label class="chk"><input type="checkbox" id="boot" checked><span data-i18n="boot"></span></label>
   </div>
+  <label class="chk" style="display:block;margin-top:6px"><input type="checkbox" id="headless"><span data-i18n="headless"></span></label>
  </div>
 
  <!-- ===== BLOCK 06: form MB channel ===== -->
@@ -116,7 +117,7 @@
 
  <!-- ===== BLOCK 08: form WordPress / domains seed =====
 Домены только из env. Генератор всегда пишет ENABLE_WP/MB_DOMAIN/MB_LK_PREFIX/WEB_URL. -->
- <div class="fblock">
+ <div class="fblock" id="wpBlock">
   <div class="fbtitle" data-i18n="b6"></div>
   <div class="grid">
    <label><span data-i18n="wpDomain"></span><input id="wpdomain" placeholder="example.com" autocomplete="off"></label>
