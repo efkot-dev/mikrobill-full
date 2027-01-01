@@ -212,7 +212,8 @@ function buildSetup(c){
   L.push(':foreach z in=[/file/find where name~$zipRx name~"zip$"] do={');
   L.push('  :local zn [/file/get $z name]');
   L.push('  :local fn [:pick $zn ([:len $disk] + 1) [:len $zn]]');
-  L.push('  :do { /file/set $z name=($baseDir . "/" . $fn); :log info ("installer zip moved -> " . $baseDir . "/" . $fn) } on-error={ :log warning (" ! cannot move " . $zn) }');
+  L.push('  :local dst "$baseDir/$fn"');
+  L.push('  :do { /file/set $z name=$dst; :log info ("installer zip moved -> " . $dst) } on-error={ :log warning (" ! cannot move " . $zn) }');
   L.push('}');
   L.push(':do { /tool/fetch url=$entrypointUrl dst-path=($baseDir . "/entrypoint.sh") mode=https } on-error={');
   L.push('  :error "failed to download entrypoint.sh - check internet/DNS"');
