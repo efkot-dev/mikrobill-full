@@ -8,7 +8,8 @@ function cfg(){
   var disk=(sel==='__custom')?(val('storageCustom')||''):sel;
   var lkSel=val('wplkprefix');
   var lk=(lkSel==='__custom')?val('wplkcustom'):lkSel;
-  return {disk:disk, folder:val('folder'), name:val('cname'),
+    return {disk:disk, folder:val('folder'), name:val('cname'),
+          headless:document.getElementById('headless').checked,
           useBridge:document.getElementById('usebridge').checked,
           bridge:val('bridge'), ip:val('ip'), mask:val('mask'), gw:val('gw'),
           whiteIp:val('whiteip'),
@@ -17,8 +18,8 @@ function cfg(){
           nat:document.getElementById('nat').checked,
           boot:document.getElementById('boot').checked,
           mver:val('mver'),
-          wpen:document.getElementById('wpen').checked,
-          wpdomain:val('wpdomain'),
+          wpen:document.getElementById('wpen').checked && !document.getElementById('headless').checked,
+          wpdomain:document.getElementById('headless').checked?'':val('wpdomain'),
           wplkprefix:lk};
 }
 function validate(c){
@@ -39,6 +40,8 @@ function validate(c){
   return e;
 }
 function updateUi(){
+  document.getElementById('wpBlock').style.display =
+      document.getElementById('headless').checked ? 'none' : '';
   document.getElementById('lbl-custom').style.display =
       (val('storage')==='__custom') ? '' : 'none';
   document.getElementById('bridge').parentElement.style.display =
@@ -75,6 +78,7 @@ function buildSetup(c){
   L.push('# Generated: '+ts);
   L.push('# Storage: '+c.disk+'/'+c.folder+' | Container: '+c.name+' @ '+c.ip+'/'+c.mask+' gw '+c.gw);
   L.push('# Network: '+(c.useBridge?'veth in bridge '+c.bridge:'routed veth (router is the edge gateway)'));
+  if(c.headless) L.push('# Headless: MB_WEB=0 - no Apache/PHP; admin via Windows client on 7402');
   L.push('# Image: '+DOCKER_IMAGE);
   L.push('# Image tag = wrapper version (semver); MikroBILL version = MB_VERSION channel, downloaded at first start');
   L.push('# Version: '+c.mver+' (MB_VERSION)');
@@ -168,7 +172,7 @@ function buildSetup(c){
   L.push(':if ([:len [/container/find where root-dir=$rootDir name!=$containerName]] > 0) do={ :set audit ($audit, ("FATAL: " . $rootDir . " is used by ANOTHER container")) }');
   L.push(':if ([:len [/container/mounts/find where src=$baseDir list!=$mntList]] > 0) do={ :set audit ($audit, ("FATAL: " . $baseDir . " is mounted by ANOTHER container")) }');
   L.push(':if ($addNat = "yes") do={');
-  L.push('  :foreach p in={80;443;3306;7402} do={');
+  L.push('  :foreach p in={'+(c.headless?'7402;3306':'80;443;3306;7402')+'} do={');
   L.push('    :if ([:len [/ip/firewall/nat/find where chain=dstnat protocol=tcp dst-address=$whiteIP dst-port=$p action=dst-nat comment!~$tag]] > 0) do={');
   L.push('      :set audit ($audit, ("port " . $p . " on " . $whiteIP . " already NATed by another rule"))');
   L.push('    }');
@@ -247,6 +251,7 @@ function buildSetup(c){
   if(c.db) L.push('  /container/envs/add list=$containerName key="DB_PASSWORD" value="'+rsc(c.db)+'"');
   if(c.admin) L.push('  /container/envs/add list=$containerName key="ADMIN_PASSWORD" value="'+rsc(c.admin)+'"');
   L.push('  /container/envs/add list=$containerName key="ENABLE_WP" value="'+(c.wpen?'1':'0')+'"');
+  if(c.headless) L.push('  /container/envs/add list=$containerName key="MB_WEB" value="0"');
   if(c.wpdomain){
     var wd=c.wpdomain.toLowerCase().replace(/^www\./,'');
     L.push('  /container/envs/add list=$containerName key="MB_DOMAIN" value="'+wd+'"');
@@ -265,15 +270,48 @@ function buildSetup(c){
   if(!c.db) L.push('# DB password left empty: auto-generated into /mikrobill-data/secrets/db_password');
   if(!c.admin) L.push('# Admin password left empty: auto-generated into /mikrobill-data/secrets/admin_password (login: Admin)');
   L.push('# Container');
-  L.push('/container/add remote-image=$dockerImage name=$containerName interface=$vethName envlist=$containerName mountlists=$mntList root-dir=($baseDir . "/container") shm-size=256.0MiB logging=yes start-on-boot=$startBoot stop-time=60s entrypoint=/bin/bash cmd=/mikrobill-data/entrypoint.sh');  L.push(':do { /container/start [find where name=$containerName] } on-error={}');
+  L.push('/container/add remote-image=$dockerImage name=$containerName interface=$vethName envlist=$containerName mountlists=$mntList root-dir=($baseDir . "/container") shm-size=256.0MiB logging=yes start-on-boot=no stop-time=60s entrypoint=/bin/bash cmd=/mikrobill-data/entrypoint.sh');
+  L.push(':local totalMem [/system/resource/get total-memory]');
+  L.push(':if ($totalMem <= 1073741824) do={');
+  L.push('  :do { /container/set [find where name=$containerName] memory-max=512.0MiB memory-high=448.0MiB swap-max=0 } on-error={ :log warning " ! cannot apply per-container memory limits" }');
+  L.push('  :log info ("ok: low-RAM router (" . ($totalMem / 1048576) . " MB) - container capped 512M/448M, swap off")');
+  L.push('}');
+  L.push(':do { /container/start [find where name=$containerName] } on-error={}');
   L.push('# NAT');
   L.push(':if ($addNat = "yes") do={');
-  L.push('  :do { /ip/firewall/nat/add chain=dstnat protocol=tcp dst-address=$whiteIP dst-port=80,443,3306,7402 action=dst-nat to-addresses=$containerIP comment=($tag . "-nat") } on-error={}');
+  L.push('  :do { /ip/firewall/nat/add chain=dstnat protocol=tcp dst-address=$whiteIP dst-port='+(c.headless?'7402,3306':'80,443,3306,7402')+' action=dst-nat to-addresses=$containerIP comment=($tag . "-nat") } on-error={}');
+  L.push('}');
+  var bootName=c.name+'-boot';
+  var bootSrc=[
+    ':local disk "'+c.disk+'"',
+    ':local cn "'+c.name+'"',
+    ':local waited 0',
+    ':while (($waited < 300) and ([:len [/file/find where name=$disk]] = 0)) do={ :delay 5s; :set waited ($waited + 5) }',
+    ':if ([:len [/file/find where name=$disk]] = 0) do={',
+    '  :log error ("'+bootName+': disk " . $disk . " absent after 300s - container not started")',
+    '} else={',
+    '  :do {',
+    '    :if ([/container/get [find where name=$cn] running] != true) do={',
+    '      /container/start [find where name=$cn]',
+    '      :log info ("'+bootName+': container started")',
+    '    }',
+    '  } on-error={ :log warning ("'+bootName+': start failed") }',
+    '}'
+  ].join('\n').replace(/\$/g,'\\$').replace(/"/g,'\\"');
+  L.push('# Boot: container starts via boot script (waits for the disk, up to 300s)');
+  L.push(':local bootName ($containerName . "-boot")');
+  L.push(':do { /system/scheduler/remove [find where name=$bootName] } on-error={}');
+  L.push(':do { /system/script/remove [find where name=$bootName] } on-error={}');
+  L.push(':if ($startBoot = "yes") do={');
+  L.push('  /system/script/add name=$bootName source="'+bootSrc+'"');
+  L.push('  /system/scheduler/add name=$bootName start-time=startup on-event=("/system/script/run " . $bootName)');
+  L.push('  :log info ("ok: boot script " . $bootName . " installed (startup, waits for disk)")');
   L.push('}');
   L.push('');
   L.push(':log info "Installation complete!"');
   L.push(':log info "Watch progress: /log print follow where topics~container"');
-  L.push(':log info ("Web: http://" . $containerIP . " (once the silent install finishes)")');
+  if(c.headless){ L.push(':log info ("Admin: Windows client -> " . $containerIP . ":7402 (after the silent install)")'); }
+  else { L.push(':log info ("Web: http://" . $containerIP . " (once the silent install finishes)")'); }
   return L.join('\n');
 }
 
@@ -291,6 +329,8 @@ function buildUninst(c){
   L.push(':do { /container/remove [find where name=$containerName] } on-error={}');
   L.push(':do { /container/envs/remove [find where list=$containerName] } on-error={}');
   L.push(':do { /container/mounts/remove [find where list=$mntList] } on-error={}');
+  L.push(':do { /system/scheduler/remove [find where name=($containerName . "-boot")] } on-error={}');
+  L.push(':do { /system/script/remove [find where name=($containerName . "-boot")] } on-error={}');
   L.push(':do { /ip/firewall/nat/remove [find where comment~$tag] } on-error={}');
   L.push(':do { /ip/address/remove [find where interface=$vethName] } on-error={}');
   L.push(':do { /interface/bridge/port/remove [find where interface=$vethName] } on-error={}');
@@ -316,8 +356,8 @@ function buildDiag(c){
   L.push(':local problems 0');
   L.push(':local disk "'+c.disk+'"');
   L.push(':log info ("RouterOS: " . [/system/resource/get version])');
-  L.push(':log info ("Architecture: " . [/system/resource/get architecture-name] . " (image is amd64)")');
-  L.push(':log info ("Cores: " . [/system/resource/get cpu-count] . ", free memory: " . ([/system/resource/get free-memory] / 1024 / 1024) . " MB")');
+  L.push(':log info ("Architecture: " . [/system/resource/get architecture-name] . " (multi-arch image)")');
+  L.push(':log info ("Cores: " . [/system/resource/get cpu-count] . ", total memory: " . ([/system/resource/get total-memory] / 1024 / 1024) . " MB, free memory: " . ([/system/resource/get free-memory] / 1024 / 1024) . " MB")');
   L.push(':local hasCont false');
   L.push(':do { :if ([:len [/system/package/find where name~"container"]] > 0) do={ :set hasCont true } } on-error={}');
   L.push(':if (!$hasCont) do={ :log warning " ! container package not installed"; :set problems ($problems + 1) } else={ :log info "ok: container package" }');
@@ -353,6 +393,8 @@ function buildDiag(c){
   }
   L.push(':local already [:len [/container/find]]');
   L.push(':if ($already > 0) do={ :log info ("Containers already on this router: " . $already) }');
+  if(c.headless) L.push(':log info "headless install: web disabled (MB_WEB=0), admin via Windows client on 7402"');
+  L.push(':do { :log info ("container limits: memory-max=" . [/container/get [find where name="'+c.name+'"] memory-max] . " swap-max=" . [/container/get [find where name="'+c.name+'"] swap-max]) } on-error={}');
   L.push('');
   L.push(':local biFile "'+c.disk+'/'+c.folder+'/build-info.txt"');
   L.push(':if ([:len [/file/find where name=$biFile]] > 0) do={');
