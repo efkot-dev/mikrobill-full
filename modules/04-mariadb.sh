@@ -33,7 +33,7 @@ else
     fi
 
     if [ -f "$CNF" ] && ! grep -q '^max_allowed_packet' "$CNF"; then
-        sed -i '/^\[mysqld\]/a max_allowed_packet = 64M'
+        sed -i '/^\[mysqld\]/a max_allowed_packet = 64M' "$CNF"
     fi
 
 # Low-RAM drop-in (MB_LOW_RAM из 00-common): режем буферы под <= 1 GiB.
