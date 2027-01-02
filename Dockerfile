@@ -133,11 +133,22 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # Healthcheck исполняют и Docker, и RouterOS >=7.22.
-# Проверяем только ядро (TCP 7402): web-часть вторична и может быть отключена (MB_WEB=0).
+# Порт MikroREMOTE берём из лога ядра: бекап может нести нестандартный порт
+# (напр. 7404), ядро печатает "MikroREMOTE port set to: N" при каждом старте.
 # start-period 600s покрывает первый старт: скачивание MikroBILL (до 600s) + WP.
-# «systemctl stop mikrobill» — unhealthy честен.
+# Порт вниз при «systemctl stop mikrobill» — unhealthy честен.
+RUN cat > /usr/local/bin/mikrobill-healthcheck <<'HC_EOF' && chmod +x /usr/local/bin/mikrobill-healthcheck
+#!/bin/bash
+# Последняя строка "MikroREMOTE port set to: N" из лога; tac+grep -m1 читает с конца.
+P=$(tac /mikrobill-data/entrypoint.log 2>/dev/null \
+    | grep -m1 -o 'MikroREMOTE port set to: [0-9]\+' \
+    | grep -o '[0-9]\+')
+case "$P" in ''|*[!0-9]*) P=7402 ;; esac
+timeout 5 bash -c "</dev/tcp/127.0.0.1/$P"
+HC_EOF
+
 HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=3 \
-  CMD timeout 5 bash -c '</dev/tcp/127.0.0.1/7402' || exit 1
+  CMD /usr/local/bin/mikrobill-healthcheck
 
 EXPOSE 80 443 7402 3306
 
