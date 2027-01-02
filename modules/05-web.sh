@@ -32,7 +32,7 @@ fi
 
 # Low-RAM: ужимаем prefork и PHP до старта Apache (ядро поднимет его через shim).
 if [ "${MB_LOW_RAM:-0}" = "1" ]; then
-    echo "[web] low-RAM profile: prefork 5 workers, php memory_limit 128M"
+    echo "[web] low-RAM profile: prefork 5 workers, php memory_limit 64M"
     sed -i -E \
         -e 's/^[[:space:]]*StartServers[[:space:]].*/    StartServers 1/' \
         -e 's/^[[:space:]]*MinSpareServers[[:space:]].*/    MinSpareServers 1/' \
@@ -40,7 +40,7 @@ if [ "${MB_LOW_RAM:-0}" = "1" ]; then
         -e 's/^[[:space:]]*MaxRequestWorkers[[:space:]].*/    MaxRequestWorkers 5/' \
         /etc/apache2/mods-available/mpm_prefork.conf
     for _mb_ini in /etc/php/8.4/apache2/php.ini /etc/php/8.4/cli/php.ini; do
-        [ -f "$_mb_ini" ] && sed -i 's/^memory_limit = .*/memory_limit = 128M/' "$_mb_ini"
+        [ -f "$_mb_ini" ] && sed -i 's/^memory_limit = .*/memory_limit = 64M/' "$_mb_ini"
     done
 fi
 
